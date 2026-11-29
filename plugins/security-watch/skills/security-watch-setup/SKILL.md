@@ -16,24 +16,26 @@ try it), who should be alerted (Slack webhook or email), and which projects to w
 (Slack webhook, SMTP URL, API keys) are the user's to enter: never paste them into files you
 commit, and never ask for them in chat. They go in a private `.env` file the user fills in.
 
-## Try it on one project (laptop, no alerts)
+## Try it on one project (laptop, alerts in the terminal)
 
 ```sh
 repo="$(git rev-parse --show-toplevel)"
-(cd "$(mktemp -d)" && npx --yes @shieldaai/security-watch@1.4.1 init --directory "$HOME/security-watch" --yes --project "$repo")
+(cd "$(mktemp -d)" && npx --yes @shieldaai/security-watch@1.5.0 init --directory "$HOME/security-watch" --yes --project "$repo")
 ```
 
-It prints the next commands: `doctor`, then `scan --dry-run`, which shows what it would alert on
-without sending anything (run them with the same `npx` prefix, or install the package globally). Add `--notifications slack` (or `email` with `--email-from` and `--email-to`) to `init`
-for alerts, and tell the user which variable to set in `~/security-watch/.env`.
+It prints the next commands: `doctor`, then `scan --dry-run`, which prints the alerts it would send
+without sending anything, then `start`, which prints alerts in its terminal (run them with the same
+`npx` prefix, or install the package globally). Add `--notifications console,slack` (or `email` with
+`--email-from` and `--email-to`) to `init` for alerts elsewhere, and tell the user which variable to
+set in `~/security-watch/.env`.
 
 ## Run it on a server with Docker
 
-The image is `ghcr.io/shieldaai/security-watch:1.4.1` (linux/amd64 and linux/arm64, with signed build provenance). The
+The image is `ghcr.io/shieldaai/security-watch:1.5.0` (linux/amd64 and linux/arm64, with signed build provenance). The
 repository's `compose.yaml` runs it read-only, without capabilities, with the database in a
-volume. Point the user at the README section "Run with Docker" rather than writing your own
+volume. Point the user at `docs/docker.md` ("Run with Docker") rather than writing your own
 compose file: it explains the user and group IDs the volume needs. `docker compose up -d` pulls
-the image; `gh attestation verify oci://ghcr.io/shieldaai/security-watch:1.4.1 --repo
+the image; `gh attestation verify oci://ghcr.io/shieldaai/security-watch:1.5.0 --repo
 ShieldaAI/security-watch` checks first that this repository's release workflow built it.
 
 ## Keep the list of systems current from CI
@@ -41,7 +43,7 @@ ShieldaAI/security-watch` checks first that this repository's release workflow b
 Add the GitHub Action to the project's workflow so every merge sends a fresh SBOM:
 
 ```yaml
-- uses: ShieldaAI/security-watch@v1.4.1
+- uses: ShieldaAI/security-watch@v1.5.0
   with:
     system-id: my-app
     owner: Dana, platform team
@@ -54,7 +56,7 @@ Without `upload-url` the Action only writes the SBOM and keeps it as a workflow 
 receiver and its tokens are set up on the monitor's side (the `intake` section of its
 configuration; see `docs/sbom.md` in the repository). Ask the user for the real owner and note:
 alerts repeat them, so that whoever receives one knows where to look. Pipelines other than GitHub
-Actions run `npx --yes @shieldaai/security-watch@1.4.1 sbom --system-id my-app --upload URL`
+Actions run `npx --yes @shieldaai/security-watch@1.5.0 sbom --system-id my-app --upload URL`
 with `SECURITY_WATCH_INTAKE_TOKEN` set.
 
 ## Do not

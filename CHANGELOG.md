@@ -2,6 +2,32 @@
 
 Versions follow [semantic versioning](https://semver.org/). What counts as a compatible change is defined in the [compatibility policy](docs/compatibility.md).
 
+## 1.5.0
+
+A new installation works on its first run: cve.now no longer fails every poll, `init` turns on more than one advisory source, alerts can go to the console, and `doctor` and `scan --dry-run` print readable text. Existing configurations and inventories work unchanged; the database is upgraded to schema 8 on the first `scan` or `start` (an older version cannot open it afterwards, so take a `backup` first if you may go back). To be published under the default `latest` tag; the GitHub Action is used as `uses: ShieldaAI/security-watch@v1.5.0`, the image is `ghcr.io/shieldaai/security-watch:1.5.0`.
+
+### Fixed
+
+- **cve.now failed every poll of a new installation.** The monitor paged cve.now's whole catalog back from the newest record (100 at a time, a week past the checkpoint). cve.now now serves a client without an API key only the newest 400 results of a list and answers HTTP 401 `depth_limit` past them, so every poll failed on its fifth page, the source was reported degraded with a high-priority health finding, and its checkpoint never moved. The monitor now follows cve.now's documented polling flow: `GET /api/v1/entries?since=…&limit=200`, paging with the cursor while `has_more` is true, keeping `next_since` for the next poll and sending the last answer's `ETag` as `If-None-Match` (a `304` means nothing changed). This list has no depth limit and reaches back 7 days without a key. A record the service ingested late is listed when it is written, however old its publication date. Entries withdrawn or merged away are skipped instead of counting as unreadable. Checked against the live service on 2026-11-29: a first run reads two list pages and about 115 new records in about two minutes, and the next poll makes three requests.
+- **A depth limit or a long outage no longer repeats an alert.** When the checkpoint is older than cve.now reaches back (`400 since_too_old`, which names the oldest time it serves), the monitor lists from that time, says once which new records could not be listed, and moves on; records for the inventory's npm packages are still found by the package lookup. A `401 depth_limit` past the first page ends that listing the same way. More than 80,000 changes in one poll are reported and passed over instead of failing for ever.
+
+### Added
+
+- **Optional cve.now API key.** Set `CVE_NOW_API_KEY` (or name another variable with `sources.cve_now_api_key_env`) and it is sent to cve.now as `Authorization: Bearer …`, and to no other host (the HTTP client drops it on a redirect to another origin). With a key the list of changes reaches back 90 days, as cve.now documents; cve.now says keys are coming soon. A key it refuses is reported by name.
+- **Console alerts.** `notifications.console: {}` and the channel `console` in a policy print each alert, as it would read in Slack or email, on the standard output of `start` (or `scan --notify`). It needs no credentials, so the monitor can be tried before Slack or email is set up. `test-notification --channel console` prints one test alert. Control characters in advisory text are removed before it reaches the terminal.
+- **Daily canary.** `.github/workflows/canary.yml` runs what a new user runs, once a day against the live sources: `check` and `init --project`, `doctor` and `scan --dry-run` on a small project with known-vulnerable versions (`test/fixtures/canary-project`). It fails when a source is degraded or the known findings are missing (`scripts/canary-verify.mjs`).
+
+### Changed
+
+- **`init` turns on OSV, CISA KEV and EPSS.** cve.now and The Hacker News alone were one advisory source for packages. `init` now writes `osv: true` for package inventories (`--project`, `--libraries`, the example inventory) and `kev: true` and `epss: true` for every inventory. Configurations that leave these keys out keep them off, as before. `doctor` warns when a package inventory has neither OSV nor KEV.
+- **`init` sends alerts to the console by default** (`--notifications` takes `console`, `slack`, `email` or a list such as `console,slack`; `none` records findings only). The next steps it prints name `--credentials-file` only when the setup needs credentials, so they work as printed.
+- **`doctor` prints a readable report** and `--json` prints the object as before (now with a `warnings` list). A Slack webhook or SMTP address that is not set yet is a warning, not a failure: `doctor` exits 0 and scans still record findings. A missing model key or heartbeat address and an unusable destination still fail it.
+- **`scan --dry-run` prints the alerts as they would read**, what was recorded without an alert, how each source did, and the problems; `--json` prints the full report as before. A scan that saves its results still prints JSON. A dry run is no longer degraded by missing delivery credentials, since it sends nothing.
+- **`--help` groups the commands** (check now, keep watching, inventory, findings, maintenance) and leaves out the evaluation commands (`rehearse`, `pilot-*`), which `--help --all` lists. They work as before.
+- **The README** is a quarter of its former length: `check` first with real output, then the monitor, a comparison with npm audit / OSV-Scanner, Dependabot alerts and OWASP Dependency-Track, and links to the detail now in `docs/` (setup, how it works, operations, library inventories, providers, Docker).
+- The first-scan notice says a few minutes, not 15 to 20.
+- Dependencies: nodemailer 10.6.1, parse5 8.1.1, prettier 3.10.1; CodeQL action 4.39.5 and dependency-review action 5.0.1.
+
 ## 1.4.1
 
 A package listed more than once in one system gives one finding and one alert, and upgrading sends nothing again. Existing configurations, inventories and databases work unchanged. To be published under the default `latest` tag; the GitHub Action is used as `uses: ShieldaAI/security-watch@v1.4.1`, the image is `ghcr.io/shieldaai/security-watch:1.4.1`.

@@ -4,7 +4,7 @@ Security Watch compares a system inventory with advisory evidence and records
 why a finding applies. Begin with its published fictional inventory and advisory
 fixture, then inspect the result before configuring real monitoring.
 
-This example uses `@shieldaai/security-watch@1.4.1`, an in-memory database,
+This example uses `@shieldaai/security-watch@1.5.0`, an in-memory database,
 no provider credentials and no notification delivery. It is a fixture check of
 matching behavior, not an audit of real dependencies.
 
@@ -16,7 +16,7 @@ Use Node.js 24.10 or newer in a new directory:
 mkdir watch-demo
 cd watch-demo
 npm init -y
-npm install --ignore-scripts --save-exact @shieldaai/security-watch@1.4.1
+npm install --ignore-scripts --save-exact @shieldaai/security-watch@1.5.0
 ```
 
 ## Run the fictional inventory
@@ -92,7 +92,7 @@ coverage of real advisories.
 
 ## Move to a real inventory
 
-Follow the [setup instructions](../README.md#install-and-preview) to generate
+Follow the [setup instructions](setup.md#install-and-preview) to generate
 configuration, then replace the example inventory with your installed package
 versions and deployment context. Review configuration with `doctor`. Keep AI and
 notification routes disabled for an initial review.
