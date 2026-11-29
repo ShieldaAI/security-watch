@@ -262,6 +262,75 @@ test('a project check lists affected packages, most urgent first, with the fix a
   }
 });
 
+test('--securitycontext marks VulnCheck listings exploited, adds exploit signals and sends CVE IDs only', async () => {
+  const root = project();
+  // No CISA entries: what is exploited here comes from VulnCheck's list, read through SecurityContext.
+  const base = fakeHttp({ kev: [] });
+  const asked = [];
+  const records = {
+    'CVE-2021-44906': {
+      found: true,
+      cve: 'CVE-2021-44906',
+      known_exploited_entries: [{ list: 'vulncheck', added_date: '2026-10-23' }],
+      exploitation: {
+        known_exploited_by: ['vulncheck'],
+        vulncheck_known_exploited_since: '2026-10-23',
+        public_exploit_count: 5,
+        public_exploit_first_date: '2022-03-17',
+        nuclei_template: null,
+        initial_access_since: null,
+        hackerone_reports: 6,
+      },
+    },
+  };
+  const http = async (url, options = {}) => {
+    if (!url.startsWith('https://api.securitycontext.com/')) return base(url, options);
+    asked.push(url);
+    if (url.includes('/v1/feed')) return { status: 200, headers: {}, body: JSON.stringify({ items: [] }) };
+    const id = url.split('/').pop();
+    return records[id]
+      ? { status: 200, headers: {}, body: JSON.stringify(records[id]) }
+      : { status: 404, headers: {}, body: '{}' };
+  };
+  try {
+    const report = await checkProject({ project: root, http, now, securitycontext: true });
+    assert.deepEqual(report.sources, ['osv', 'kev', 'securitycontext']);
+    assert.equal(report.degraded, false);
+    const minimist = report.findings.find((finding) => finding.package.name === 'minimist');
+    const lodash = report.findings.find((finding) => finding.package.name === 'lodash');
+    assert.equal(minimist.exploited, true);
+    assert.deepEqual(minimist.exploited_by, ['VulnCheck KEV']);
+    assert.equal(minimist.exploit_signals.public_exploits, 5);
+    assert.equal(lodash.exploited, false);
+    assert.equal(lodash.exploited_by, undefined);
+    // Only CVE identifiers leave: no package names or versions in any request to it.
+    for (const url of asked) assert.doesNotMatch(url, /minimist|lodash|1\.2\.5|4\.17\.20/);
+    assert.ok(asked.some((url) => url.endsWith('/v1/cves/CVE-2021-44906')));
+    const text = formatCheckReport(report);
+    assert.match(text, /minimist 1\.2\.5: .*\[known exploited \(VulnCheck KEV\); 5 public exploits\]/);
+    assert.match(text, /against OSV, CISA KEV, SecurityContext at /);
+    // Without the flag nothing is asked of it.
+    asked.length = 0;
+    const plain = await checkProject({ project: root, http, now });
+    assert.deepEqual(asked, []);
+    assert.equal(plain.findings.find((finding) => finding.package.name === 'minimist').exploited, false);
+    // A failed lookup is a note, not an incomplete check.
+    const down = await checkProject({
+      project: root,
+      http: async (url, options) =>
+        url.startsWith('https://api.securitycontext.com/')
+          ? { status: 503, headers: {}, body: '' }
+          : base(url, options),
+      now,
+      securitycontext: true,
+    });
+    assert.equal(down.degraded, false);
+    assert.ok(down.notices.some((notice) => /^SecurityContext could not be read completely/.test(notice)));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('a clean project, an empty folder and a failing source each say so', async () => {
   const clean = project({ lodash: '4.17.21' });
   const empty = mkdtempSync(join(tmpdir(), 'sw-empty-'));

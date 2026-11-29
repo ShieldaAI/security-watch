@@ -14,11 +14,17 @@ configuration, nothing stored.
 - **CISA's Known Exploited Vulnerabilities catalog**: findings it lists are marked and sorted first.
 - **FIRST EPSS**, only when asked (`--epss`, or `epss: true` in the MCP tools): the estimated
   probability of exploitation in the next 30 days.
+- **SecurityContext**, only when asked (`check --securitycontext`; not in the MCP tools yet):
+  VulnCheck's known exploited list, which is several times larger than CISA's, marks findings
+  exploited (`exploited_by` names the list, so a `--fail-on` gate fails on them), and public
+  exploit counts, nuclei templates and HackerOne reports are added as `exploit_signals`. At most 30
+  CVEs are looked up per check (anonymous use allows 60 requests a minute); the rest are named in a
+  note. A failed lookup is a note, not an incomplete check.
 
 News, cve.now, vendor feeds and AI models are monitor features; the one-off checks do not use them.
 
 **What is sent:** package ecosystems, names and versions to OSV, advisory IDs to OSV, and CVE IDs to
-FIRST when EPSS is asked for. The KEV catalog is a public file that is downloaded. File contents,
+FIRST when EPSS is asked for and to SecurityContext (api.securitycontext.com) when it is asked for. The KEV catalog is a public file that is downloaded. File contents,
 paths and notes never leave the machine.
 
 ## On the command line

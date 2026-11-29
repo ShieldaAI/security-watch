@@ -26,6 +26,7 @@ import type {
   Assessment,
   Component,
   EpssScore,
+  ExploitSignals,
   Evidence,
   HttpClient,
   HttpResult,
@@ -38,9 +39,10 @@ import { cleanText } from './util.js';
 /**
  * One-shot checks for a project, a package, an advisory or a dependency change, for people and AI
  * agents who need an answer now rather than an alert later. They run the monitor's own engine on an
- * in-memory database, with OSV and the CISA known-exploited catalog (and EPSS when asked), so a
- * check and the monitor agree. Nothing is stored and nothing is sent anywhere but those sources:
- * OSV receives package names and versions, never file contents.
+ * in-memory database, with OSV and the CISA known-exploited catalog (and EPSS and SecurityContext
+ * when asked), so a check and the monitor agree. Nothing is stored and nothing is sent anywhere but
+ * those sources: OSV receives package names and versions, never file contents; FIRST and
+ * SecurityContext receive CVE identifiers only.
  */
 
 const OSV = 'https://api.osv.dev/v1';
@@ -55,6 +57,12 @@ export interface CheckOptions {
   kev?: boolean;
   /** Add FIRST EPSS scores to findings with a CVE. Sends CVE IDs to api.first.org. Default: false. */
   epss?: boolean;
+  /**
+   * Look up SecurityContext for findings with a CVE: VulnCheck's known-exploited list marks them
+   * exploited, and exploit signals are added. Sends CVE IDs to api.securitycontext.com, at most 30
+   * a check. Default: false.
+   */
+  securitycontext?: boolean;
   http?: HttpClient;
   now?: number;
   signal?: AbortSignal;
@@ -81,8 +89,10 @@ export interface CheckFinding {
   priority: Severity;
   /** `affected`: the installed version is in an affected range. `unknown`: no exact version to compare. */
   applicability: 'affected' | 'unknown';
-  /** Listed in CISA's Known Exploited Vulnerabilities catalog. */
+  /** Listed in CISA's Known Exploited Vulnerabilities catalog (or VulnCheck's, with `securitycontext`). */
   exploited: boolean;
+  /** Which lists say so: `CISA KEV`, `VulnCheck KEV`, or the advisory source that marks it. */
+  exploited_by?: string[];
   /** An OSV malicious-package record: the package itself is malware. */
   malware: boolean;
   package: { ecosystem: string; name: string; version?: string };
@@ -92,6 +102,8 @@ export interface CheckFinding {
   fixed?: string;
   url?: string;
   epss?: EpssScore;
+  /** SecurityContext's public exploits, nuclei template and other signals, with `securitycontext`. */
+  exploit_signals?: ExploitSignals;
   reasons: string[];
 }
 
@@ -259,7 +271,13 @@ async function run(target: Target, options: CheckOptions): Promise<CheckReport> 
   const now = options.now ?? Date.now();
   const kev = options.kev ?? true;
   const epss = options.epss ?? false;
-  const sources = ['osv', ...(kev ? ['kev'] : []), ...(epss ? ['epss'] : [])];
+  const securitycontext = options.securitycontext ?? false;
+  const sources = [
+    'osv',
+    ...(kev ? ['kev'] : []),
+    ...(epss ? ['epss'] : []),
+    ...(securitycontext ? ['securitycontext'] : []),
+  ];
   const report: CheckReport = {
     kind: target.kind,
     checked_at: new Date(now).toISOString(),
@@ -282,7 +300,7 @@ async function run(target: Target, options: CheckOptions): Promise<CheckReport> 
   const inventory: Inventory = { systems: [system] };
   const config = parseConfig({
     version: 1,
-    sources: { cve_now: false, hacker_news: false, osv: true, github: false, kev, epss },
+    sources: { cve_now: false, hacker_news: false, osv: true, github: false, kev, epss, securitycontext },
   });
   const store = new Store(':memory:');
   try {
@@ -298,6 +316,8 @@ async function run(target: Target, options: CheckOptions): Promise<CheckReport> 
     const components = new Map(system.components.map((component) => [component.id, component]));
     report.degraded ||= scan.degraded;
     report.errors = scan.errors.map((error) => `${error.source}: ${error.message}`);
+    // What SecurityContext could not look up (a failure, or more CVEs than one check looks up).
+    report.notices.push(...scan.notices.filter((notice) => notice.startsWith('SecurityContext')));
     for (const finding of scan.findings) {
       if (finding.category === 'health') {
         if (!report.errors.includes(finding.summary)) report.errors.push(cleanText(finding.summary, 300));
@@ -353,6 +373,7 @@ function toFinding(
     priority: malware ? 'critical' : finding.priority,
     applicability: finding.applicability === 'affected' ? 'affected' : 'unknown',
     exploited: finding.exploited,
+    ...(finding.exploited ? { exploited_by: exploitedBy(records) } : {}),
     malware,
     package: {
       ecosystem: component.ecosystem,
@@ -365,8 +386,20 @@ function toFinding(
       : {}),
     ...(primary?.url ? { url: primary.url } : finding.urls[0] ? { url: finding.urls[0] } : {}),
     ...(finding.epss ? { epss: finding.epss } : {}),
+    ...(finding.exploit_signals ? { exploit_signals: finding.exploit_signals } : {}),
     reasons: finding.reasons,
   };
+}
+
+/** The lists or sources that mark a finding exploited, in a fixed order. */
+function exploitedBy(records: readonly Evidence[]): string[] {
+  const names = new Set<string>();
+  for (const item of records)
+    if (item.kind === 'kev' && !item.withdrawn)
+      names.add(item.source === 'securitycontext' ? 'VulnCheck KEV' : 'CISA KEV');
+    else if (item.kind === 'advisory' && item.exploited)
+      names.add(item.source === 'osv' ? 'OSV' : item.source);
+  return [...names].sort();
 }
 
 /** CVE first (what people search for), then GHSA, then ecosystem IDs; BIT- mirrors last. */
@@ -1018,7 +1051,9 @@ export function findingLine(finding: CheckFinding, kind: CheckReport['kind'] = '
   const name = `${finding.package.ecosystem} ${finding.package.name}${finding.package.version ? ` ${finding.package.version}` : ''}`;
   const flags = [
     finding.malware ? 'MALWARE' : '',
-    finding.exploited ? 'known exploited (CISA KEV)' : '',
+    finding.exploited
+      ? `known exploited${finding.exploited_by?.length ? ` (${finding.exploited_by.join(', ')})` : ''}`
+      : '',
     finding.applicability === 'unknown'
       ? kind === 'packages'
         ? 'no version given'
@@ -1026,6 +1061,7 @@ export function findingLine(finding: CheckFinding, kind: CheckReport['kind'] = '
       : '',
     finding.priority === 'unknown' ? 'the advisory gives no severity' : '',
     finding.epss ? `EPSS ${(finding.epss.probability * 100).toFixed(1)}%` : '',
+    ...signalFlags(finding.exploit_signals),
   ].filter(Boolean);
   const ids = [finding.id, ...finding.aliases.slice(0, 3)].join(', ');
   return [
@@ -1121,8 +1157,22 @@ function notes(report: CheckReport): string[] {
 
 function sourcesText(report: CheckReport): string {
   return report.sources
-    .map((source) => ({ osv: 'OSV', kev: 'CISA KEV', epss: 'EPSS' })[source] ?? source)
+    .map(
+      (source) =>
+        ({ osv: 'OSV', kev: 'CISA KEV', epss: 'EPSS', securitycontext: 'SecurityContext' })[source] ?? source,
+    )
     .join(', ');
+}
+
+/** Exploit signals in a few words for one finding line; the known-exploited mark says the rest. */
+function signalFlags(signals: ExploitSignals | undefined): string[] {
+  if (!signals) return [];
+  const count = signals.public_exploits;
+  return [
+    count ? `${count >= 100 ? '100+' : count} public exploit${count === 1 ? '' : 's'}` : '',
+    signals.nuclei_template ? 'nuclei template' : '',
+    signals.initial_access ? 'initial-access exploit' : '',
+  ];
 }
 
 function hiddenText(total: CheckFinding[], shown: CheckFinding[], min: Severity): string {

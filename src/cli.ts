@@ -103,7 +103,7 @@ const VERSION = (
 const help = `Shielda Security Watch ${VERSION}
 
 Check a project now (no setup, stores nothing):
-  security-watch check [PROJECT] [--production] [--epss] [--fail-on high] [--json]
+  security-watch check [PROJECT] [--production] [--epss] [--securitycontext] [--fail-on high] [--json]
   security-watch check [PROJECT] --base REF        only what a change since REF brings in
   security-watch check --sbom FILE.json
   security-watch check --package npm:lodash@4.17.21 [--package pypi:requests@2.31.0 ...]
@@ -158,7 +158,8 @@ Monitor commands read ./security-watch.yaml unless --config PATH is given, and a
 --credentials-file PATH (values already in the environment win).
 
 check asks OSV about every package and marks CISA known-exploited entries; it sends package
-names and versions (and, with --epss, CVE IDs to FIRST). Exit code 1: an installed version is
+names and versions (and CVE IDs: to FIRST with --epss; to SecurityContext with --securitycontext,
+which adds VulnCheck's known-exploited list and exploit counts). Exit code 1: an installed version is
 affected at or above --fail-on (high; malware and known-exploited always count, an advisory
 without a severity counts as medium, a package without an exact version never does; none never
 fails); 2: the check is incomplete (a source failed or a dependency file could not be read).
@@ -261,6 +262,7 @@ function argumentsFromCommandLine() {
       package: { type: 'string', multiple: true },
       advisory: { type: 'string' },
       epss: { type: 'boolean' },
+      securitycontext: { type: 'boolean' },
       'fail-on': { type: 'string' },
       json: { type: 'boolean' },
     },
@@ -832,6 +834,7 @@ async function runCheck(): Promise<void> {
   if (values.sbom && project) throw new Error('Give a project or --sbom, not both.');
   const common = {
     ...(values.epss ? { epss: true } : {}),
+    ...(values.securitycontext ? { securitycontext: true } : {}),
     ...(values.production ? { production: true } : {}),
   };
   const target = {
@@ -882,7 +885,18 @@ async function main(): Promise<void> {
     return;
   }
   const commandFlags: Record<string, string[]> = {
-    check: ['project', 'sbom', 'base', 'package', 'advisory', 'production', 'epss', 'fail-on', 'json'],
+    check: [
+      'project',
+      'sbom',
+      'base',
+      'package',
+      'advisory',
+      'production',
+      'epss',
+      'securitycontext',
+      'fail-on',
+      'json',
+    ],
     mcp: [],
     sbom: [
       'project',

@@ -109,7 +109,7 @@ What Security Watch has that you may want:
 - It watches things that are not in a lockfile: products, SaaS and infrastructure you list by name and version.
 - It reads security news, not only advisory records.
 - Each alert repeats your owner and note for the affected system and library, so it says where to look.
-- `check` marks CISA known-exploited entries.
+- `check` marks CISA known-exploited entries, and with `--securitycontext` also VulnCheck's.
 - An [MCP server and plugin](docs/agents.md) give coding agents the same checks.
 - No account, no hosted service, no separate database server.
 
