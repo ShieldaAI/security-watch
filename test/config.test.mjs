@@ -46,8 +46,11 @@ test('scan cadence and news lookback are separate bounded minute settings', () =
 
 test('source defaults use cve.now and The Hacker News with legacy sources as explicit opt-ins', () => {
   for (const input of [{ version: 1 }, { version: 1, sources: {} }]) {
+    // A configuration that leaves osv, kev and epss out keeps them off, as before 1.5.0; init writes
+    // them on.
     assert.deepEqual(parseConfig(input).sources, {
       cve_now: true,
+      cve_now_api_key_env: 'CVE_NOW_API_KEY',
       hacker_news: true,
       osv: false,
       github: false,

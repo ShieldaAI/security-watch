@@ -382,7 +382,7 @@ for (const [build, newsFields] of [
 
     const store = new Store(path);
     t.after(() => store.close());
-    assert.equal(SCHEMA_VERSION, 7);
+    assert.equal(SCHEMA_VERSION, 8);
     const report = await runScan({
       config: libraryConfig,
       inventory: shop,

@@ -17,6 +17,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { parse as parseYaml, stringify } from 'yaml';
 import { z } from 'zod';
 import { loadConfig, parseConfig, missingCredentials } from './config.js';
+import { formatScanReport } from './scan-text.js';
 import { keepComponentIds, loadInventory } from './inventory.js';
 import {
   checkAdvisory,
@@ -89,8 +90,8 @@ const pilotCommands = new Set([
 function firstScanNotice(config: Config, store: Store, offline: boolean): void {
   if (offline || !config.sources.cve_now || store.checkpoints().cve_now !== undefined) return;
   console.error(
-    'First scan: reading the last day of advisories from cve.now, about one request a second. ' +
-      'This can take 15 to 20 minutes; later scans usually take a minute or two. ' +
+    'First scan: reading the last day of new advisories from cve.now, about one request a second. ' +
+      'This usually takes a few minutes; later scans read only what changed and take less. ' +
       'A dry run saves nothing, so the next scan starts from the beginning again.',
   );
 }
@@ -101,43 +102,41 @@ const VERSION = (
 ).version;
 const help = `Shielda Security Watch ${VERSION}
 
+Check a project now (no setup, stores nothing):
   security-watch check [PROJECT] [--production] [--epss] [--fail-on high] [--json]
-  security-watch check [PROJECT] --base REF        (only what a change since REF brings in)
+  security-watch check [PROJECT] --base REF        only what a change since REF brings in
   security-watch check --sbom FILE.json
   security-watch check --package npm:lodash@4.17.21 [--package pypi:requests@2.31.0 ...]
   security-watch check [PROJECT] --advisory CVE-2021-44906
-  security-watch mcp [PROJECT]                     (MCP server on stdio, for AI agents)
+  security-watch mcp [PROJECT]                     MCP server on stdio, for AI agents
 
+Keep watching (a monitor with its own config and database):
+  security-watch init [--directory PATH] [--yes] [--project PATH ...] [--systems nodejs,python]
+    [--libraries PATH --ecosystem php] [--vendor-feeds nodejs,python,php] [--heartbeat]
+    [--provider NAME --model ID] [--endpoint URL] [--allow-private-endpoint]
+    [--poll-minutes 30] [--lookback-minutes 40]
+    [--notifications console,slack,email|none] [--email-from ADDRESS] [--email-to ADDRESS,ADDRESS]
+  security-watch doctor [--json]                   is the setup ready?
+  security-watch scan --dry-run [--json]           what would alert now; saves and sends nothing
+  security-watch scan [--notify] [--fixture PATH] [--no-ai]
+  security-watch start                             scan on a schedule and deliver alerts
+  security-watch test-notification --channel console|slack|email
+
+Inventory:
   security-watch sbom [--project PATH] [--output FILE.cdx.json] [--name NAME] [--system-id ID]
     [--owner TEXT] [--environment TEXT] [--note TEXT] [--exposure internet|internal|unknown]
     [--criticality low|medium|high|critical] [--production] [--source-url URL] [--source-revision REV]
     [--upload URL [--token-env NAME] [--allow-http]]
   security-watch upload --input FILE.json --url URL [--system-id ID] [--token-env NAME] [--allow-http]
-  security-watch intake [--config PATH] [--credentials-file PATH]
-  security-watch init [--directory PATH] [--yes] [--project PATH ...] [--systems nodejs,python]
-    [--libraries PATH --ecosystem php] [--vendor-feeds nodejs,python,php] [--heartbeat]
-    [--provider NAME --model ID] [--endpoint URL] [--allow-private-endpoint]
-    [--poll-minutes 30] [--lookback-minutes 40]
-    [--notifications slack,email] [--email-from ADDRESS] [--email-to ADDRESS,ADDRESS]
-  security-watch doctor [--config PATH] [--credentials-file PATH]
-  security-watch providers
-  security-watch templates
-  security-watch ecosystems
-  security-watch import-sbom --input PATH [--output PATH]   (CycloneDX or SPDX JSON)
-  security-watch coverage | inventory-drift [--config PATH]
+  security-watch intake                            receive SBOMs from CI only
+  security-watch import-sbom --input PATH [--output PATH]   CycloneDX or SPDX JSON
   security-watch normalize-libraries --input PATH [--ecosystem php] [--output PATH]
-  security-watch scan [--dry-run] [--notify] [--fixture PATH] [--no-ai]
-  security-watch rehearse --config PATH --input SCENARIO.json [--sink disabled|accepted|failed|unknown] [--output NEW.json]
-  security-watch start [--config PATH]
+  security-watch shirudo-sboms --store DIR --directory SBOM_DIR [--running EXPORT.jsonl] [--apply] [--allow-removals]
+  security-watch coverage | inventory-drift
+  security-watch templates | ecosystems | providers
+
+Findings:
   security-watch findings | status | deliveries | budget
-  security-watch shield-candidates [--all] [--unmitigated] [--omit-location] [--output NEW.json]
-  security-watch vex [--system ID] [--include-not-affected] [--omit-mitigations] [--author TEXT] [--output NEW.json]
-  security-watch shirudo-sboms --store DIR --directory SBOM_DIR [--running EXPORT.jsonl] [--config PATH] [--apply] [--allow-removals]
-  security-watch pilot-report (--database PATH | --backup PATH) --from YYYY-MM-DD --until YYYY-MM-DD [--output NEW.json]
-  security-watch pilot-recall --backup PATH --from YYYY-MM-DD --until YYYY-MM-DD --input INCIDENTS.json [--responses RESPONSES.json] [--output NEW.json]
-  security-watch pilot-cases --backup PATH --from YYYY-MM-DD --until YYYY-MM-DD --output NEW.json
-  security-watch pilot-response-template --backup PATH --from YYYY-MM-DD --until YYYY-MM-DD --input INCIDENTS.json --output NEW.json
-  security-watch pilot-score --backup PATH --from YYYY-MM-DD --until YYYY-MM-DD --input LABELS.json [--output NEW.json]
   security-watch health [--scan-only]
   security-watch explain FINDING_ID
   security-watch history FINDING_ID
@@ -145,37 +144,46 @@ const help = `Shielda Security Watch ${VERSION}
   security-watch review FINDING_ID --revision N --disposition dismiss|investigate --reviewer NAME --reason TEXT
   security-watch acknowledge FINDING_ID [--revision N]
   security-watch suppress FINDING_ID --hours 24 --reason TEXT
-  security-watch retry DELIVERY_ID   (verify receipt before retrying unknown delivery)
+  security-watch retry DELIVERY_ID                 verify receipt before retrying an unknown delivery
+  security-watch shield-candidates [--all] [--unmitigated] [--omit-location] [--output NEW.json]
+  security-watch vex [--system ID] [--include-not-affected] [--omit-mitigations] [--author TEXT] [--output NEW.json]
+
+Maintenance:
   security-watch backup --output PATH
   security-watch verify-backup --input PATH
-  security-watch prune [--apply]    (shows the retention plan unless --apply is given)
-  security-watch unlock             (only removes a stopped worker's lock)
-  security-watch test-notification --channel slack|email
+  security-watch prune [--apply]                   shows the retention plan unless --apply is given
+  security-watch unlock                            only removes a stopped worker's lock
 
-check asks OSV about every package in a project now and marks CISA known-exploited entries; it
-sends package names and versions (and, with --epss, CVE IDs to FIRST), stores nothing and needs no
-configuration. Exit code 1: an installed version affected at or above --fail-on (high; malware and
-known-exploited always count, an advisory without a severity counts as medium, a package without an
-exact version never does; none never fails); 2: the check is incomplete (a source failed or a
-dependency file could not be read). --base REF... compares with the point where the branch left REF.
+Monitor commands read ./security-watch.yaml unless --config PATH is given, and accept
+--credentials-file PATH (values already in the environment win).
 
-sbom reads the lockfiles and manifests in a project (npm, Python, Go, Rust, PHP, Ruby, Java,
-.NET, Dart, Elixir, Swift, Haskell) and writes a CycloneDX SBOM. It runs nothing and sends nothing.
-init --project creates a monitor for that project in one step. With an intake section in the
-configuration, start also receives SBOMs from CI (sbom --upload, upload); intake runs only that.
-Upload tokens are read from SECURITY_WATCH_INTAKE_TOKEN unless --token-env names another variable.
+check asks OSV about every package and marks CISA known-exploited entries; it sends package
+names and versions (and, with --epss, CVE IDs to FIRST). Exit code 1: an installed version is
+affected at or above --fail-on (high; malware and known-exploited always count, an advisory
+without a severity counts as medium, a package without an exact version never does; none never
+fails); 2: the check is incomplete (a source failed or a dependency file could not be read).
+--base REF compares with the point where the branch left REF.
+
+sbom reads lockfiles and manifests (npm, Python, Go, Rust, PHP, Ruby, Java, .NET, Dart, Elixir,
+Swift, Haskell) and writes a CycloneDX SBOM; it runs and sends nothing. init --project creates a
+monitor for a project in one step, with alerts printed to the console until you add Slack or email.
+scan --dry-run disables models, saves nothing and sends nothing. No packages are installed or patched.
+
+Documentation: https://github.com/ShieldaAI/security-watch#readme
+Evaluation and rehearsal commands: security-watch --help --all
+`;
+const internalHelp = `
+Evaluation and rehearsal (for checking the monitor itself):
+  security-watch rehearse --config PATH --input SCENARIO.json [--sink disabled|accepted|failed|unknown] [--output NEW.json]
+  security-watch pilot-report (--database PATH | --backup PATH) --from YYYY-MM-DD --until YYYY-MM-DD [--output NEW.json]
+  security-watch pilot-recall --backup PATH --from YYYY-MM-DD --until YYYY-MM-DD --input INCIDENTS.json [--responses RESPONSES.json] [--output NEW.json]
+  security-watch pilot-cases --backup PATH --from YYYY-MM-DD --until YYYY-MM-DD --output NEW.json
+  security-watch pilot-response-template --backup PATH --from YYYY-MM-DD --until YYYY-MM-DD --input INCIDENTS.json --output NEW.json
+  security-watch pilot-score --backup PATH --from YYYY-MM-DD --until YYYY-MM-DD --input LABELS.json [--output NEW.json]
 
 shield-candidates lists critical and exploited findings with what is known for writing a temporary
-runtime shield (fix links, versions, exploit code) and what is missing; vex writes OpenVEX for
-other scanners; both change nothing. shirudo-sboms copies Shirudo's image SBOMs into the SBOM
-folder, showing its plan unless --apply is given.
-
-Default config: ./security-watch.yaml. scan records findings; --dry-run writes no state,
-disables models and sends nothing. --notify sends due jobs. start runs the foreground scheduler and
-configured notification routes. Model/feed requests can leave this machine; fixture
-mode performs no source or model requests. No packages are installed or patched.
-Monitor commands accept --credentials-file PATH; rehearse uses no credentials.
-Existing environment values take precedence for monitor commands.
+runtime shield; vex writes OpenVEX for other scanners; both change nothing. shirudo-sboms copies
+Shirudo's image SBOMs into the SBOM folder, showing its plan unless --apply is given.
 `;
 function argumentsFromCommandLine() {
   return parseArgs({
@@ -277,6 +285,64 @@ const { values, positionals } = (() => {
 const [command = 'help', id] = positionals;
 function output(value: unknown) {
   console.log(JSON.stringify(value, null, 2));
+}
+/** The doctor report as a person reads it; --json prints the object itself. */
+function doctorText(
+  report: {
+    ok: boolean;
+    problems: string[];
+    warnings: string[];
+    notices: string[];
+    systems: number;
+    components: number;
+    ecosystems: string[];
+    import_warnings: string[];
+    name_notices: string[];
+    notification_routes: Record<string, string[]>;
+  },
+  context: { config: string; missingRequired: string[]; sources: Config['sources'] },
+): string {
+  const { sources } = context;
+  const enabled = [
+    sources.cve_now && 'cve.now',
+    sources.osv && 'OSV',
+    sources.kev && 'CISA KEV',
+    sources.epss && 'EPSS',
+    sources.github && 'GitHub advisories',
+    sources.hacker_news && 'The Hacker News',
+    sources.feeds.length && `${sources.feeds.length} feed(s)`,
+    sources.vendor_feeds?.length && `vendor feeds (${sources.vendor_feeds.join(', ')})`,
+  ].filter(Boolean);
+  const byChannel = new Map<string, string[]>();
+  for (const [route, channels] of Object.entries(report.notification_routes))
+    for (const channel of channels) byChannel.set(channel, [...(byChannel.get(channel) ?? []), route]);
+  const lines = [
+    `Security Watch doctor: ${report.ok ? (report.warnings.length ? 'ready, with warnings' : 'ready') : 'not ready'}`,
+    `Config: ${context.config}`,
+    `Inventory: ${report.systems} system(s), ${report.components} component(s)${
+      report.ecosystems.length ? ` (${report.ecosystems.join(', ')})` : ''
+    }`,
+    `Sources: ${enabled.length ? enabled.join(', ') : 'none'}`,
+    `Alerts: ${
+      byChannel.size
+        ? [...byChannel].map(([channel, routes]) => `${channel} (${routes.join(', ')})`).join('; ')
+        : 'none (findings are recorded only)'
+    }`,
+  ];
+  const section = (title: string, items: string[]) => {
+    if (items.length) lines.push('', title, ...items.map((item) => `- ${item}`));
+  };
+  section('Problems:', [...report.problems, ...context.missingRequired.map((name) => `${name} is not set.`)]);
+  section('Warnings:', report.warnings);
+  section('Inventory entries left out or unusual:', [...report.import_warnings, ...report.name_notices]);
+  section('Notes:', report.notices);
+  lines.push(
+    '',
+    report.ok
+      ? 'Next: security-watch scan --dry-run shows what the monitor would alert on now. Use --json for this report as JSON.'
+      : 'Fix the problems above, then run doctor again. Use --json for this report as JSON.',
+  );
+  return lines.join('\n');
 }
 function shellArgument(value: string): string {
   return `'${value.replaceAll("'", "'\"'\"'")}'`;
@@ -501,7 +567,7 @@ async function initialize(): Promise<void> {
     allowPrivate = values['allow-private-endpoint'] ?? false,
     pollMinutes = values['poll-minutes'] ?? '30',
     lookbackMinutes = values['lookback-minutes'] ?? '40',
-    notificationChoice = values.notifications ?? 'none',
+    notificationChoice = values.notifications ?? 'console',
     emailFrom = values['email-from'],
     emailTo = values['email-to'];
   const systems = values.systems === undefined ? undefined : starterSystems(values.systems);
@@ -521,7 +587,6 @@ async function initialize(): Promise<void> {
     sbomIds.add(id);
     return { id, project, path: resolve(values.project![index]!) };
   });
-  const nonNpm = projects.some((project) => project.ecosystems.some((ecosystem) => ecosystem !== 'npm'));
   if (sbomFiles.some(({ id }) => existsSync(resolve(directory, 'sboms', `${id}.cdx.json`))))
     throw new Error('An SBOM with the same name already exists in sboms/; init never overwrites it.');
   if (provider === 'none' && (model || endpoint || allowPrivate))
@@ -561,9 +626,9 @@ async function initialize(): Promise<void> {
         notificationChoice =
           (
             await prompt.question(
-              'Notification channels: none, slack, email, or slack,email (default none): ',
+              'Alert channels: console (this terminal), slack, email, a list such as console,slack, or none (default console): ',
             )
-          ).trim() || 'none';
+          ).trim() || 'console';
       if (
         notificationChoice
           .split(',')
@@ -581,8 +646,8 @@ async function initialize(): Promise<void> {
     notificationChoice === 'none'
       ? []
       : [...new Set(notificationChoice.split(',').map((value) => value.trim()))];
-  if (channels.some((channel) => !['slack', 'email'].includes(channel)))
-    throw new Error('--notifications must be none, slack, email, or slack,email.');
+  if (channels.some((channel) => !['slack', 'email', 'console'].includes(channel)))
+    throw new Error('--notifications must be none, or a list of console, slack and email (console,slack).');
   if (channels.includes('email') && (!emailFrom || !emailTo))
     throw new Error('Email notifications require --email-from and --email-to.');
   if (!channels.includes('email') && (emailFrom || emailTo))
@@ -593,8 +658,13 @@ async function initialize(): Promise<void> {
     database: './data/watch.db',
     poll_interval_minutes: Number(pollMinutes),
     news_lookback_minutes: Number(lookbackMinutes),
+    // A second advisory source for packages (OSV), known-exploited marks (CISA KEV) and exploit
+    // likelihood (EPSS) are on from the start: cve.now alone is one source. OSV is for packages
+    // only; a product-only inventory (--systems templates) has nothing to ask it about.
     sources: {
-      ...(libraries || nonNpm ? { osv: true } : {}),
+      ...(sbomFiles.length || libraries || !systems ? { osv: true } : {}),
+      kev: true,
+      epss: true,
       vendor_feeds: values['vendor-feeds']?.split(',').map((name) => name.trim()) ?? [],
     },
     ...(values.heartbeat ? { monitoring: { heartbeat_url_env: 'HEARTBEAT_URL' } } : {}),
@@ -618,6 +688,7 @@ async function initialize(): Promise<void> {
       health_channels: channels,
     },
     notifications: {
+      ...(channels.includes('console') ? { console: {} } : {}),
       ...(channels.includes('slack') ? { slack: { webhook_url_env: 'SLACK_WEBHOOK_URL' } } : {}),
       ...(channels.includes('email')
         ? {
@@ -685,10 +756,9 @@ async function initialize(): Promise<void> {
         `Refresh it when dependencies change, or from CI (docs/sbom.md):\n  security-watch sbom --project ${shellArgument(path)} --system-id ${shellArgument(id)} --output ${shellArgument(destination)}`,
       );
     }
-    if (nonNpm)
-      console.log(
-        'OSV is turned on: it covers the non-npm packages and receives their names and versions (see README, Boundaries and privacy).',
-      );
+    console.log(
+      `Sources: cve.now, OSV, CISA KEV and EPSS${config.sources.hacker_news ? ', The Hacker News' : ''}. OSV and cve.now receive package names and versions; FIRST (EPSS) receives CVE IDs (see README, Boundaries and privacy).`,
+    );
   }
   const envExample = resolve(directory, '.env.example');
   if (!existsSync(envExample))
@@ -704,8 +774,32 @@ async function initialize(): Promise<void> {
         (values.heartbeat ? 'HEARTBEAT_URL=\n' : '# HEARTBEAT_URL=\n'),
       { flag: 'wx', mode: 0o600 },
     );
+  // Credentials are needed only for an AI provider, Slack, email or a heartbeat. Without them the
+  // commands below work as printed, with no env file to create first.
+  const needsCredentials =
+    provider !== 'none' ||
+    channels.includes('slack') ||
+    channels.includes('email') ||
+    Boolean(values.heartbeat);
+  const credentials = needsCredentials
+    ? ` --credentials-file ${shellArgument(resolve(directory, '.env'))}`
+    : '';
+  const configArgument = directory === resolve('.') ? '' : ` --config ${shellArgument(configPath)}`;
   console.log(
-    `Created ${configPath} and ${inventoryPath}. ${sbomFiles.length ? 'Each SBOM in sboms/ is one system; add owners and notes with security-watch sbom --owner/--note, or describe more systems in systems.yaml.' : 'Add installed versions and deployment details to systems.yaml.'} Copy .env.example to .env and fill in any required credentials. Then run:\n  security-watch doctor --config ${shellArgument(configPath)} --credentials-file ${shellArgument(resolve(directory, '.env'))}\n  security-watch scan --config ${shellArgument(configPath)} --credentials-file ${shellArgument(resolve(directory, '.env'))} --dry-run\nNo messages were sent.`,
+    [
+      `Created ${configPath} and ${inventoryPath}.`,
+      sbomFiles.length
+        ? 'Each SBOM in sboms/ is one system; add owners and notes with security-watch sbom --owner/--note, or describe more systems in systems.yaml.'
+        : 'Add installed versions and deployment details to systems.yaml.',
+      ...(needsCredentials
+        ? ['Copy .env.example to .env, fill in the credentials and run chmod 600 .env.']
+        : []),
+      'Then run:',
+      `  security-watch doctor${configArgument}${credentials}`,
+      `  security-watch scan${configArgument}${credentials} --dry-run`,
+      `  security-watch start${configArgument}${credentials}${channels.includes('console') ? '   (alerts are printed in this terminal)' : ''}`,
+      'No messages were sent.',
+    ].join('\n'),
   );
 }
 /** `ecosystem:name@version`, such as npm:lodash@4.17.21, npm:@scope/pkg@1.0.0 or maven:org.x:lib@2.1. */
@@ -783,7 +877,7 @@ async function main(): Promise<void> {
     return;
   }
   if (values.help || command === 'help') {
-    console.log(help);
+    console.log(values.all ? help + internalHelp : help);
     return;
   }
   const commandFlags: Record<string, string[]> = {
@@ -836,9 +930,9 @@ async function main(): Promise<void> {
     'shirudo-sboms': ['store', 'directory', 'running', 'apply', 'allow-removals', 'config'],
     coverage: ['config'],
     'inventory-drift': ['config'],
-    doctor: ['config', 'no-ai'],
+    doctor: ['config', 'no-ai', 'json'],
     unlock: ['config'],
-    scan: ['config', 'dry-run', 'notify', 'fixture', 'no-ai'],
+    scan: ['config', 'dry-run', 'notify', 'fixture', 'no-ai', 'json'],
     rehearse: ['config', 'input', 'sink', 'output'],
     'pilot-cases': ['backup', 'from', 'until', 'output'],
     'pilot-response-template': ['backup', 'from', 'until', 'input', 'output'],
@@ -1069,6 +1163,13 @@ async function main(): Promise<void> {
   if (command === 'doctor') {
     const inventory = loadInventory(config.inventory);
     const missing = missingCredentials(config);
+    // Delivery credentials that are not set yet do not stop scans: findings are recorded and shown
+    // by scan --dry-run. They are a warning; anything else missing or unusable is a problem.
+    const notificationEnvs = new Set(
+      [config.notifications.slack?.webhook_url_env, config.notifications.email?.smtp_url_env].filter(Boolean),
+    );
+    const missingNotification = missing.filter((name) => notificationEnvs.has(name));
+    const missingRequired = missing.filter((name) => !notificationEnvs.has(name));
     const routes = {
       library: config.policy.library.channels,
       product: config.policy.product.channels,
@@ -1149,9 +1250,22 @@ async function main(): Promise<void> {
         return 'invalid URL';
       }
     };
-    output({
-      ok: missing.length === 0 && problems.length === 0,
+    const packageInventory = inventory.systems.some((system) => system.components.length > 0);
+    const warnings = [
+      ...missingNotification.map(
+        (name) =>
+          `${name} is not set: alerts for that channel cannot be delivered yet. Scans still record findings, and scan --dry-run shows them.`,
+      ),
+      ...(packageInventory && !config.sources.osv && !config.sources.kev
+        ? [
+            'Only cve.now checks your packages. Turn on sources.osv and sources.kev (and sources.epss) for a second advisory source and known-exploited marks.',
+          ]
+        : []),
+    ];
+    const report = {
+      ok: missingRequired.length === 0 && problems.length === 0,
       problems,
+      warnings,
       systems: inventory.systems.length,
       components: inventory.systems.reduce((sum, s) => sum + s.components.length, 0),
       // Entries that were left out or will not match as written. Scans report the same list.
@@ -1204,6 +1318,9 @@ async function main(): Promise<void> {
               'Enable sources.osv for exact library queries outside npm. Other configured sources may not cover those libraries.',
             ]
           : []),
+        ...(config.notifications.console && enabledChannels.includes('console')
+          ? ['Console alerts are printed by start (and scan --notify) on its standard output.']
+          : []),
         ...(!config.monitoring
           ? [
               'External outage monitoring is not configured. A stopped host cannot send its own failure alert.',
@@ -1223,9 +1340,18 @@ async function main(): Promise<void> {
           ? ['Enable an analysis model to classify system news and assess deployment impact.']
           : []),
       ],
-    });
+    };
+    if (values.json) output(report);
+    else
+      console.log(
+        doctorText(report, {
+          config: resolve(values.config ?? 'security-watch.yaml'),
+          missingRequired,
+          sources: config.sources,
+        }),
+      );
     // `ok: false` always comes with a failing exit status, so a script can rely on either.
-    if (missing.length || problems.length) process.exitCode = 2;
+    if (!report.ok) process.exitCode = 2;
     return;
   }
   const allowed = new Set([
@@ -1557,8 +1683,8 @@ async function main(): Promise<void> {
       return;
     }
     if (command === 'test-notification') {
-      if (values.channel !== 'slack' && values.channel !== 'email')
-        throw new Error('--channel slack|email required');
+      if (values.channel !== 'slack' && values.channel !== 'email' && values.channel !== 'console')
+        throw new Error('--channel slack|email|console required');
       const a: Assessment = {
         id: 'test',
         event_id: 'test',
@@ -1632,8 +1758,12 @@ async function main(): Promise<void> {
             }
           : {}),
         ...(values.notify ? { onUrgent: deliver } : {}),
+        ...(dry ? { dryRun: true } : {}),
       });
-      output(report);
+      // A dry run is for a person trying the monitor: the alerts as they would read. A saving scan
+      // keeps printing the JSON report that scripts read.
+      if (dry && !values.json) console.log(formatScanReport(report, { dryRun: true }));
+      else output(report);
       if (values.notify) {
         await deliver();
         const summary = store.summary();

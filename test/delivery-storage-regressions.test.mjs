@@ -318,7 +318,7 @@ test('doctor reports an unusable SMTP address and does not print feed addresses 
       ].join('\n'),
       { mode: 0o600 },
     );
-    const result = spawnSync(process.execPath, [cli, 'doctor'], {
+    const result = spawnSync(process.execPath, [cli, 'doctor', '--json'], {
       cwd: directory,
       encoding: 'utf8',
       env: {

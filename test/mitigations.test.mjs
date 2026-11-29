@@ -642,9 +642,13 @@ test('doctor reads each export, names unmapped system keys and missing files', (
     join(dir, 'security-watch.yaml'),
     'version: 1\ninventory: ./systems.yaml\nsources:\n  cve_now: false\n  hacker_news: false\nmitigations:\n  - format: shirudo\n    file: ./shirudo.jsonl\n  - format: generic\n    name: Edge WAF\n    file: ./missing.jsonl\n',
   );
-  const result = spawnSync(process.execPath, [cli, 'doctor', '--config', join(dir, 'security-watch.yaml')], {
-    encoding: 'utf8',
-  });
+  const result = spawnSync(
+    process.execPath,
+    [cli, 'doctor', '--json', '--config', join(dir, 'security-watch.yaml')],
+    {
+      encoding: 'utf8',
+    },
+  );
   const report = JSON.parse(result.stdout);
   assert.equal(report.ok, false);
   assert.ok(

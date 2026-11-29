@@ -236,6 +236,7 @@ test('a fixture preview treats its records as read now, whatever date the file c
       '--fixture',
       `${examples}advisories.json`,
       '--dry-run',
+      '--json',
     ],
     { encoding: 'utf8', timeout: 30_000 },
   );

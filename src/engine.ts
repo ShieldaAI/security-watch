@@ -217,6 +217,8 @@ export async function runScan(options: {
   now?: number;
   onUrgent?: () => Promise<void>;
   signal?: AbortSignal;
+  /** A dry run sends nothing, so missing delivery credentials say nothing about it. */
+  dryRun?: boolean;
 }): Promise<ScanReport> {
   const { config, store, signal } = options;
   checkCancellation(signal);
@@ -467,7 +469,7 @@ export async function runScan(options: {
   ];
   errors.push(...mitigationProblems);
   const notices: string[] = [...(inventory.name_notices ?? [])];
-  if (!options.fixture && missingCredentials(config).length)
+  if (!options.fixture && !options.dryRun && missingCredentials(config).length)
     errors.push({
       source: 'credentials',
       message:

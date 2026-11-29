@@ -900,7 +900,7 @@ test('init --project creates a working monitor from code in one step', (t) => {
   assert.ok(existsSync(join(watch, 'sboms', 'acme-web.cdx.json')));
   assert.match(created.stdout, /Refresh it when dependencies change/);
   assert.match(created.stdout, /warning: \d+ more; security-watch sbom --project lists them all\./);
-  assert.match(created.stdout, /OSV is turned on/);
+  assert.match(created.stdout, /Sources: cve\.now, OSV, CISA KEV and EPSS/);
   assert.deepEqual(parse(readFileSync(join(watch, 'systems.yaml'), 'utf8')), {
     sbom_directory: './sboms',
     systems: [],
@@ -910,7 +910,14 @@ test('init --project creates a working monitor from code in one step', (t) => {
     mode: 0o600,
   });
   const doctor = run(
-    ['doctor', '--config', join(watch, 'security-watch.yaml'), '--credentials-file', join(watch, '.env')],
+    [
+      'doctor',
+      '--json',
+      '--config',
+      join(watch, 'security-watch.yaml'),
+      '--credentials-file',
+      join(watch, '.env'),
+    ],
     directory,
   );
   assert.equal(doctor.code, 0, doctor.stdout + doctor.stderr);
@@ -919,7 +926,7 @@ test('init --project creates a working monitor from code in one step', (t) => {
   assert.equal(report.systems, 2);
   assert.deepEqual(report.import_warnings, []);
 
-  // Two projects with the same name get two IDs; npm alone leaves OSV off; templates can be added.
+  // Two projects with the same name get two IDs; npm alone turns OSV on too; templates can be added.
   const second = join(directory, 'second');
   const again = run(
     [
@@ -944,7 +951,7 @@ test('init --project creates a working monitor from code in one step', (t) => {
     twin.metadata.properties.some((p) => p.name === 'security-watch:system-id' && p.value === 'npm-only-2'),
   );
   assert.ok(!twin.components.some((component) => component.scope === 'optional'));
-  assert.notEqual(parse(readFileSync(join(second, 'security-watch.yaml'), 'utf8')).sources.osv, true);
+  assert.equal(parse(readFileSync(join(second, 'security-watch.yaml'), 'utf8')).sources.osv, true);
   const inventory = parse(readFileSync(join(second, 'systems.yaml'), 'utf8'));
   assert.equal(inventory.systems.length, 1);
   assert.equal(loadInventory(join(second, 'systems.yaml')).systems.length, 3);

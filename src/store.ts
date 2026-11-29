@@ -31,7 +31,7 @@ import {
 } from './maintenance.js';
 
 type Row = Record<string, unknown>;
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 /** A queued notification held back while its finding waits for a new analysis. */
 const HELD = 'Held for reassessment';
 const OPEN = `(status='pending' OR (status='failed' AND last_error='${HELD}'))`;
@@ -312,6 +312,26 @@ export class Store {
             CREATE INDEX notifications_by_acceptance ON notifications(accepted_at) WHERE accepted_at IS NOT NULL;
             PRAGMA user_version = 7;`);
         });
+      if (version < SCHEMA_VERSION)
+        this.#migrate(8, () => {
+          // The console channel. SQLite cannot change a CHECK constraint in place: the table is
+          // rebuilt with the same rows and indexes. Nothing references notifications.
+          this.#db
+            .exec(`CREATE TABLE notifications_v8 (id TEXT PRIMARY KEY, finding_id TEXT NOT NULL REFERENCES findings(id),
+            revision INTEGER NOT NULL, channel TEXT NOT NULL CHECK(channel IN ('slack','email','console')), payload TEXT NOT NULL,
+            status TEXT NOT NULL CHECK(status IN ('pending','sending','accepted','unknown','failed')),
+            attempts INTEGER NOT NULL DEFAULT 0, available_at INTEGER NOT NULL, last_error TEXT,
+            accepted_at INTEGER CHECK (accepted_at IS NULL OR (status='accepted' AND typeof(accepted_at)='integer'
+            AND accepted_at BETWEEN 1 AND 8640000000000000)),
+            UNIQUE(finding_id,revision,channel));
+            INSERT INTO notifications_v8(id,finding_id,revision,channel,payload,status,attempts,available_at,last_error,accepted_at)
+              SELECT id,finding_id,revision,channel,payload,status,attempts,available_at,last_error,accepted_at FROM notifications;
+            DROP TABLE notifications;
+            ALTER TABLE notifications_v8 RENAME TO notifications;
+            CREATE INDEX notifications_due ON notifications(status,available_at);
+            CREATE INDEX notifications_by_acceptance ON notifications(accepted_at) WHERE accepted_at IS NOT NULL;
+            PRAGMA user_version = 8;`);
+        });
       if (!options.readOnly) this.#privateSidecars();
     } catch (error) {
       this.#db.close();
@@ -512,8 +532,8 @@ export class Store {
           .run(assessment.id);
       // A changed routing configuration can stop a pending delivery without creating a duplicate in retained channels.
       const channels = decision.action === 'record' ? [] : [...new Set(decision.channels)];
-      for (const channel of ['slack', 'email'])
-        if (!channels.includes(channel as 'slack' | 'email')) {
+      for (const channel of ['slack', 'email', 'console'] as const)
+        if (!channels.includes(channel)) {
           this.#db
             .prepare(
               `UPDATE notifications SET status='failed',last_error='Notification policy no longer selects this destination' WHERE finding_id=? AND channel=? AND ${OPEN}`,

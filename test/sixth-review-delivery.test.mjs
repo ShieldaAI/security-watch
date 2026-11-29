@@ -245,7 +245,7 @@ test('doctor reports a Slack webhook that delivery would refuse, without repeati
     ].join('\n'),
   );
   const doctor = (address) =>
-    spawnSync(process.execPath, [cli, 'doctor', '--config', 'security-watch.yaml'], {
+    spawnSync(process.execPath, [cli, 'doctor', '--json', '--config', 'security-watch.yaml'], {
       cwd: directory,
       encoding: 'utf8',
       timeout: 15_000,

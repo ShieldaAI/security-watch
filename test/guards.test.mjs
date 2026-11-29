@@ -71,7 +71,7 @@ test('a capitalised npm name typed by hand is reported; legacy and imported name
     join(directory, 'security-watch.yaml'),
     'version: 1\ninventory: ./systems.json\nsources: { cve_now: false, hacker_news: false }\n',
   );
-  const doctor = spawnSync(process.execPath, [cli, 'doctor', '--config', 'security-watch.yaml'], {
+  const doctor = spawnSync(process.execPath, [cli, 'doctor', '--json', '--config', 'security-watch.yaml'], {
     cwd: directory,
     encoding: 'utf8',
     timeout: 15_000,
@@ -100,7 +100,7 @@ test('doctor exits with a failing status whenever it reports ok: false', (t) => 
     ].join('\n'),
   );
   const doctor = (address) =>
-    spawnSync(process.execPath, [cli, 'doctor', '--config', 'security-watch.yaml'], {
+    spawnSync(process.execPath, [cli, 'doctor', '--json', '--config', 'security-watch.yaml'], {
       cwd: directory,
       encoding: 'utf8',
       timeout: 15_000,

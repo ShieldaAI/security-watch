@@ -535,6 +535,8 @@ export interface DeliveryOptions {
   signal?: AbortSignal;
   /** Where destination secrets are read from. Defaults to the process environment. */
   credentials?: Readonly<Record<string, string | undefined>>;
+  /** Where console alerts are written. Defaults to standard output. */
+  consoleWriter?: (text: string) => void;
 }
 
 /**
@@ -676,7 +678,24 @@ export async function deliverPending(
       finish('failed', 'Invalid saved notification payload');
       continue;
     }
-    if (item.channel === 'slack') {
+    if (item.channel === 'console') {
+      if (!config.notifications.console) {
+        finish('failed', 'Console destination is not configured');
+        continue;
+      }
+      try {
+        (settings.consoleWriter ?? ((value: string) => process.stdout.write(value)))(
+          // Terminal control sequences in advisory text must not reach the terminal.
+          `\n=== ${text.subject} ===\n${text.text}\n`.replace(
+            /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/g,
+            '',
+          ),
+        );
+        finish('accepted');
+      } catch {
+        finish('unknown', 'Console output failed; the alert may not have been shown.');
+      }
+    } else if (item.channel === 'slack') {
       const settings = config.notifications.slack;
       const secret = settings ? credentials[settings.webhook_url_env] : undefined;
       if (!secret) {

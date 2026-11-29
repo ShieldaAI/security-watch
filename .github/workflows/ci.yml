@@ -60,7 +60,7 @@ jobs:
           SW_PACKAGE=unused SW_CLI="node $PWD/dist/cli.js" SW_PROJECT=. SW_OUTPUT=sbom.cdx.json \
             SW_SYSTEM_ID=security-watch SW_UPLOAD_URL=http://127.0.0.1:8787 bash scripts/action-sbom.sh
           kill "$receiver"
-          node dist/cli.js doctor --config .intake-ci/security-watch.yaml |
+          node dist/cli.js doctor --json --config .intake-ci/security-watch.yaml |
             node -e 'const r=JSON.parse(require("fs").readFileSync(0,"utf8")); if (r.systems !== 1 || !r.components) process.exit(1)'
       - name: Rehearse isolated delivery and recovery
         id: local_rehearsal

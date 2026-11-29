@@ -194,7 +194,13 @@ test('init creates a usable platform inventory, provider config and independent 
   assert.equal(config.news_lookback_minutes, 40);
   assert.equal(config.models.analysis.provider, 'openai');
   assert.equal(config.models.analysis.api_key_env, 'OPENAI_API_KEY');
-  assert.deepEqual(config.policy.news.channels, []);
+  // Alerts go to the console until Slack or email is set up.
+  assert.deepEqual(config.policy.news.channels, ['console']);
+  assert.deepEqual(config.notifications.console, {});
+  // Templates describe products: nothing for OSV, but KEV and EPSS apply to products too.
+  assert.notEqual(config.sources.osv, true);
+  assert.equal(config.sources.kev, true);
+  assert.equal(config.sources.epss, true);
   assert.match(readFileSync(join(dir, '.env.example'), 'utf8'), /OPENAI_API_KEY=/);
   assert.equal(statSync(join(dir, '.env.example')).mode & 0o777, 0o600);
   assert.match(result.stdout, /--credentials-file/);
@@ -250,9 +256,17 @@ test('unattended setup configures notification routes and doctor makes them expl
   const envExample = readFileSync(join(dir, '.env.example'), 'utf8');
   assert.match(envExample, /^SLACK_WEBHOOK_URL=$/m);
   assert.match(envExample, /^SMTP_URL=$/m);
-  const doctor = run(['doctor'], dir, { SLACK_WEBHOOK_URL: '', SMTP_URL: '' });
-  assert.equal(doctor.code, 2);
+  // Delivery credentials that are not set yet are a warning: scans still work without them.
+  const doctor = run(['doctor', '--json'], dir, { SLACK_WEBHOOK_URL: '', SMTP_URL: '' });
+  assert.equal(doctor.code, 0);
   const report = JSON.parse(doctor.stdout);
+  assert.equal(report.ok, true);
+  assert(report.warnings.some((warning) => warning.startsWith('SLACK_WEBHOOK_URL is not set')));
+  assert(report.warnings.some((warning) => warning.startsWith('SMTP_URL is not set')));
+  const text = run(['doctor'], dir, { SLACK_WEBHOOK_URL: '', SMTP_URL: '' });
+  assert.equal(text.code, 0);
+  assert.match(text.stdout, /^Security Watch doctor: ready, with warnings$/m);
+  assert.match(text.stdout, /^Alerts: slack \(library, product, news, health\); email/m);
   assert.deepEqual(report.notification_channels, ['slack', 'email']);
   assert.deepEqual(report.notification_routes.health, ['slack', 'email']);
   assert(report.missing_environment_variables.includes('SLACK_WEBHOOK_URL'));
@@ -263,8 +277,8 @@ test('unattended setup configures notification routes and doctor makes them expl
 test('doctor reports disabled notification routes and a failed explicit test explains the destination', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'watch-no-notifications-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  assert.equal(run(['init', '--yes'], dir).code, 0);
-  const doctor = JSON.parse(run(['doctor'], dir).stdout);
+  assert.equal(run(['init', '--yes', '--notifications', 'none'], dir).code, 0);
+  const doctor = JSON.parse(run(['doctor', '--json'], dir).stdout);
   assert.deepEqual(doctor.notification_channels, []);
   assert(doctor.notices.some((notice) => notice.startsWith('No notification routes')));
   const test = run(['test-notification', '--channel', 'slack'], dir);
@@ -292,7 +306,7 @@ test('explicit env files supply credentials as data without exposing values or e
     `WATCH_SETUP_KEY=${secret}\nWATCH_CLI_SLACK_TOKEN=https://hooks.slack.com/services/T000/B000/synthetic-webhook\nIGNORED_SHELL=$(touch ${marker})\n`,
     { mode: 0o600 },
   );
-  const result = run(['doctor', '--credentials-file', envPath], f.dir, {
+  const result = run(['doctor', '--json', '--credentials-file', envPath], f.dir, {
     WATCH_SETUP_KEY: undefined,
     WATCH_CLI_SLACK_TOKEN: undefined,
   });
@@ -318,17 +332,17 @@ test('env file access rejects shared permissions and symlinks, and preserves exp
     WATCH_SETUP_KEY: 'synthetic-exported-key',
     WATCH_CLI_SLACK_TOKEN: 'https://hooks.slack.com/services/T000/B000/synthetic-exported-webhook',
   };
-  assert.equal(run(['doctor', '--credentials-file', envPath], f.dir, inherited).code, 0);
+  assert.equal(run(['doctor', '--json', '--credentials-file', envPath], f.dir, inherited).code, 0);
   chmodSync(envPath, 0o644);
-  assert.equal(run(['doctor', '--credentials-file', envPath], f.dir, inherited).code, 1);
+  assert.equal(run(['doctor', '--json', '--credentials-file', envPath], f.dir, inherited).code, 1);
   chmodSync(envPath, 0o600);
   const link = join(f.dir, 'linked.env');
   symlinkSync(envPath, link);
-  assert.equal(run(['doctor', '--credentials-file', link], f.dir, inherited).code, 1);
+  assert.equal(run(['doctor', '--json', '--credentials-file', link], f.dir, inherited).code, 1);
   writeFileSync(envPath, 'NODE_TLS_REJECT_UNAUTHORIZED=0\n', { mode: 0o600 });
-  assert.equal(run(['doctor', '--credentials-file', envPath], f.dir, inherited).code, 1);
+  assert.equal(run(['doctor', '--json', '--credentials-file', envPath], f.dir, inherited).code, 1);
   writeFileSync(envPath, 'node_tls_reject_unauthorized=0\n', { mode: 0o600 });
-  assert.equal(run(['doctor', '--credentials-file', envPath], f.dir, inherited).code, 1);
+  assert.equal(run(['doctor', '--json', '--credentials-file', envPath], f.dir, inherited).code, 1);
   assert(!existsSync(f.db));
 });
 
@@ -340,7 +354,7 @@ test(
     const path = join(f.dir, 'credentials.pipe');
     const created = spawnSync('mkfifo', [path], { encoding: 'utf8', timeout: 2000 });
     assert.equal(created.status, 0, created.stderr);
-    const result = run(['doctor', '--credentials-file', path], f.dir);
+    const result = run(['doctor', '--json', '--credentials-file', path], f.dir);
     assert.equal(result.code, 1);
     assert.match(result.stderr, /regular private file/);
     assert(!existsSync(f.db));
@@ -357,7 +371,7 @@ test('credential files cannot run Node preload code before validation', (t) => {
     `import {writeFileSync} from 'node:fs'; writeFileSync(${JSON.stringify(marker)}, 'ran');`,
   );
   writeFileSync(envPath, `NODE_OPTIONS=--import=${preload}\n`, { mode: 0o600 });
-  const result = run(['doctor', '--credentials-file', envPath], f.dir, { NODE_OPTIONS: undefined });
+  const result = run(['doctor', '--json', '--credentials-file', envPath], f.dir, { NODE_OPTIONS: undefined });
   assert.equal(result.code, 1);
   assert.match(result.stderr, /runtime settings/);
   assert(!existsSync(marker));
@@ -366,7 +380,7 @@ test('credential files cannot run Node preload code before validation', (t) => {
 
 test('offline fixture dry-run previews findings without database, outbox or worker lock', (t) => {
   const f = fixture(t);
-  const result = scan(f, ['--dry-run']);
+  const result = scan(f, ['--dry-run', '--json']);
   assert.equal(result.code, 0, result.stderr);
   const report = JSON.parse(result.stdout);
   assert.equal(report.findings.length, 1);
@@ -377,6 +391,71 @@ test('offline fixture dry-run previews findings without database, outbox or work
   const conflict = scan(f, ['--dry-run', '--notify']);
   assert.equal(conflict.code, 1);
   assert.match(conflict.stderr, /cannot be combined/);
+});
+
+test('a dry run prints the alerts as they would read; --json keeps the report', (t) => {
+  const f = fixture(t);
+  const result = scan(f, ['--dry-run']);
+  assert.equal(result.code, 0, result.stderr);
+  assert.match(
+    result.stdout,
+    /^Dry run at .*: 1 finding\(s\), 1 would alert\. Nothing was saved or sent\.$/m,
+  );
+  assert.match(result.stdout, /^=== \[CRITICAL\] Test parser critical issue ===$/m);
+  assert.match(result.stdout, /^Route: notify to slack$/m);
+  assert.match(result.stdout, /^Delivery: dry run$/m);
+  assert.match(result.stdout, /Use --json for the full report\./);
+  assert.throws(() => JSON.parse(result.stdout));
+  assert(!existsSync(f.db));
+});
+
+test('the console channel is the default of init and prints alerts on standard output', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'watch-console-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const created = run(['init', '--yes'], dir);
+  assert.equal(created.code, 0, created.stderr);
+  // Nothing needs credentials, so the next steps need no env file.
+  assert.doesNotMatch(created.stdout, /--credentials-file/);
+  assert.match(created.stdout, /security-watch start {3}\(alerts are printed in this terminal\)/);
+  const config = parse(readFileSync(join(dir, 'security-watch.yaml'), 'utf8'));
+  assert.deepEqual(config.notifications.console, {});
+  for (const category of ['library', 'product', 'news'])
+    assert.deepEqual(config.policy[category].channels, ['console']);
+  assert.deepEqual(config.policy.health_channels, ['console']);
+  assert.equal(config.sources.osv, true);
+  assert.equal(config.sources.kev, true);
+  assert.equal(config.sources.epss, true);
+  const doctor = run(['doctor'], dir);
+  assert.equal(doctor.code, 0, doctor.stdout);
+  assert.match(doctor.stdout, /^Security Watch doctor: ready$/m);
+  assert.match(doctor.stdout, /^Sources: cve\.now, OSV, CISA KEV, EPSS, The Hacker News$/m);
+  assert.match(doctor.stdout, /^Alerts: console \(library, product, news, health\)$/m);
+  const sent = run(['test-notification', '--channel', 'console'], dir);
+  assert.equal(sent.code, 0, sent.stderr);
+  assert.match(sent.stdout, /^=== \[LOW\] /m);
+  const report = JSON.parse(sent.stdout.slice(sent.stdout.lastIndexOf('\n{') + 1));
+  assert.equal(report.channel, 'console');
+  assert.equal(report.status, 'accepted');
+  // A configuration without a console destination refuses the channel.
+  const bare = run(['init', '--yes', '--directory', 'other', '--notifications', 'none'], dir);
+  assert.equal(bare.code, 0, bare.stderr);
+  const refused = run(
+    ['test-notification', '--channel', 'console', '--config', 'other/security-watch.yaml'],
+    dir,
+  );
+  assert.equal(refused.code, 2);
+  assert.match(refused.stdout, /Console destination is not configured/);
+});
+
+test('--help groups the commands and hides the evaluation commands until --all', () => {
+  const short = run(['--help'], tmpdir());
+  assert.equal(short.code, 0);
+  for (const group of ['Check a project now', 'Keep watching', 'Inventory:', 'Findings:', 'Maintenance:'])
+    assert.match(short.stdout, new RegExp(group));
+  assert.doesNotMatch(short.stdout, /pilot-|security-watch rehearse/);
+  const all = run(['--help', '--all'], tmpdir());
+  assert.match(all.stdout, /security-watch pilot-report/);
+  assert.match(all.stdout, /security-watch rehearse/);
 });
 
 test('scan persists and replay deduplicates; configuration paths resolve from config directory', (t) => {
@@ -409,14 +488,17 @@ test('doctor reports variable names without exposing supplied secrets or making 
   const secret = 'DO_NOT_PRINT_MODEL_SECRET';
   const webhookSecret = 'DO_NOT_PRINT_SLACK_SECRET';
   const webhook = `https://hooks.slack.com/services/${webhookSecret}`;
-  const ready = run(['doctor'], f.dir, { WATCH_CLI_MODEL_SECRET: secret, WATCH_CLI_SLACK_TOKEN: webhook });
+  const ready = run(['doctor', '--json'], f.dir, {
+    WATCH_CLI_MODEL_SECRET: secret,
+    WATCH_CLI_SLACK_TOKEN: webhook,
+  });
   assert.equal(ready.code, 0, ready.stderr);
   assert.equal(JSON.parse(ready.stdout).ok, true);
   assert(!ready.stdout.includes(secret));
   assert(!ready.stdout.includes(webhookSecret));
   assert(!ready.stderr.includes(secret));
   assert(!ready.stderr.includes(webhookSecret));
-  const missing = run(['doctor'], f.dir, { WATCH_CLI_MODEL_SECRET: '', WATCH_CLI_SLACK_TOKEN: '' });
+  const missing = run(['doctor', '--json'], f.dir, { WATCH_CLI_MODEL_SECRET: '', WATCH_CLI_SLACK_TOKEN: '' });
   assert.equal(missing.code, 2);
   const report = JSON.parse(missing.stdout);
   assert(report.missing_environment_variables.includes('WATCH_CLI_MODEL_SECRET'));

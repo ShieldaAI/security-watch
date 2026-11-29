@@ -55,24 +55,42 @@ const record = (id) => ({
   publishedAt: iso(NOW - 10 * DAY),
   modifiedAt: iso(NOW - 10 * DAY),
 });
-/** A stub of the service: a listing served 100 per page, and a detail record for every identifier. */
-const service =
-  (state, listing = [], detail = () => undefined) =>
-  async (url) => {
+/** When the service last wrote a record: the later of its two stamps. */
+const written = (entry) =>
+  Math.max(...[entry.publishedAt, entry.firstSeenAt].filter(Boolean).map((value) => Date.parse(value)));
+/**
+ * A stub of the service: the records written after `since`, oldest change first, 200 per page
+ * (https://cve.now/agents.md#polling), and a detail record for every identifier.
+ */
+const service = (state, listing = [], detail = () => undefined) => {
+  const sorted = [...listing].sort((a, b) => written(a) - written(b));
+  const changes = new Map();
+  return async (url) => {
     const { pathname, searchParams } = new URL(url);
     if (pathname === '/stack') return json({ packages: 1, entries: [] });
     if (pathname === '/api/v1/entries') {
       state.pages = (state.pages ?? 0) + 1;
+      const since = searchParams.get('since');
+      if (!changes.has(since))
+        changes.set(
+          since,
+          sorted.filter((entry) => written(entry) > Date.parse(since)),
+        );
+      const changed = changes.get(since);
       const offset = Number(searchParams.get('cursor') ?? 0);
+      const more = offset + 200 < changed.length;
       return json({
-        entries: listing.slice(offset, offset + 100),
-        ...(offset + 100 < listing.length ? { next_cursor: String(offset + 100) } : {}),
+        items: changed.slice(offset, offset + 200),
+        next_cursor: more ? String(offset + 200) : null,
+        has_more: more,
+        next_since: iso(NOW),
       });
     }
     const id = decodeURIComponent(pathname.split('/').pop());
     (state.details ??= []).push(id);
     return detail(id) ?? json(record(id));
   };
+};
 const checkpoint = { cve_now: iso(NOW - 30 * 60_000) };
 const poll = (listing, detail, now, state = {}, checkpoints = checkpoint, previous = [], inv = inventory()) =>
   collectSources(inv, config, checkpoints, service(state, listing, detail), now, previous);
@@ -343,8 +361,8 @@ test('a stored record that fails with a server error is still reported', async (
 });
 
 test('a record without a publication date does not end paging early', async () => {
-  // 250 recent records over three pages; the last entry of page one has no publication date and an
-  // old first-seen time. A late arrival sits on page three.
+  // 250 recent records over two pages of 200; one entry has no publication date and an old
+  // first-seen time. A late arrival comes last.
   const recent = Array.from({ length: 250 }, (_, index) =>
     listedAt(`CVE-2026-${90000 - index}`, 60_000 + index * 5000),
   );
@@ -352,12 +370,12 @@ test('a record without a publication date does not end paging early', async () =
   recent.push({ id: 'CVE-2026-70011', publishedAt: iso(NOW - 3 * DAY), firstSeenAt: iso(NOW - 10 * 60_000) });
   const state = {};
   const result = await poll(recent, undefined, NOW, state);
-  assert.equal(state.pages, 3);
+  assert.equal(state.pages, 2);
   assert.ok(state.details.includes('CVE-2026-70011'), 'the late arrival on the last page is read');
   assert.deepEqual(result.errors, []);
 });
 
-test('a listing of first-seen times only still stops at the horizon', async () => {
+test('a listing of first-seen times only: records that arrived before the checkpoint are not read', async () => {
   const old = Array.from({ length: 300 }, (_, index) => ({
     id: `CVE-2026-${60000 + index}`,
     firstSeenAt: iso(NOW - 8 * DAY - index * 60_000),
@@ -374,26 +392,22 @@ test('a listing of first-seen times only still stops at the horizon', async () =
   assert.deepEqual(result.errors, []);
 });
 
-test('a checkpoint older than one poll can page through is reported and recovers, instead of failing for ever', async () => {
-  // 60,500 records since a checkpoint 120 days back: more than 600 pages of 100.
-  const total = 60_500;
-  const span = 119 * DAY;
+test('more changes than one poll lists are reported, and later polls work through the rest', async () => {
+  // 80,400 records in the last six days: more than 400 pages of 200.
+  const total = 80_400;
+  const span = 6 * DAY;
   const listing = Array.from({ length: total }, (_, index) =>
     listedAt(`CVE-2026-${200000 - index}`, 60_000 + Math.floor((index * span) / total)),
   );
-  let checkpoints = { cve_now: iso(NOW - 120 * DAY) };
+  let checkpoints = { cve_now: iso(NOW - 6 * DAY - HOUR) };
   const first = {};
   const one = await poll(listing, undefined, NOW, first, checkpoints);
-  assert.equal(first.pages, 600);
+  assert.equal(first.pages, 400);
   assert.equal(first.details.length, 5000);
   assert.equal(one.coverage[0].status, 'partial');
   assert.match(
     one.errors[0].message,
-    /more records since the last complete poll than one poll pages through/,
-  );
-  assert.match(
-    one.errors[0].message,
-    /records published before \d{4}-\d\d-\d\dT[\d:.]+Z and after the last checkpoint were not read/,
+    /listed more changes since the last poll than one poll reads \(80000\)/,
   );
   assert.ok(Date.parse(one.checkpoints.cve_now) > Date.parse(checkpoints.cve_now), 'the checkpoint moves');
   // Later polls work through the rest, oldest first, and reach the newest record.
@@ -401,7 +415,7 @@ test('a checkpoint older than one poll can page through is reported and recovers
   let newest = false;
   let now = NOW;
   checkpoints = one.checkpoints;
-  while (!newest && polls < 20) {
+  while (!newest && polls < 25) {
     now += 30 * 60_000;
     const state = {};
     const next = await poll(listing, undefined, now, state, checkpoints);

@@ -32,8 +32,8 @@ test('verification restores a separate copy and returns only safe counts and tim
   const before = readFileSync(backup);
   const result = await verifyBackup(backup);
   assert.equal(result.ok, true);
-  assert.equal(result.schema_version, 7);
-  assert.equal(result.verified_schema_version, 7);
+  assert.equal(result.schema_version, 8);
+  assert.equal(result.verified_schema_version, 8);
   assert.equal(result.counts.budgets, 1);
   assert.equal(result.last_scan_at, '2026-10-24T12:00:00.000Z');
   assert.equal(JSON.stringify(result).includes('synthetic-secret'), false);
@@ -56,7 +56,7 @@ test('older supported backups migrate only in the verification copy', async (t) 
   const before = readFileSync(backup);
   const result = await verifyBackup(backup);
   assert.equal(result.schema_version, 4);
-  assert.equal(result.verified_schema_version, 7);
+  assert.equal(result.verified_schema_version, 8);
   assert.equal(result.counts.budgets, 1);
   assert.deepEqual(readFileSync(backup), before);
 });
