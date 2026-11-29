@@ -447,6 +447,33 @@ test('the console channel is the default of init and prints alerts on standard o
   assert.match(refused.stdout, /Console destination is not configured/);
 });
 
+test('a rehearsal of the default setup delivers console alerts to its sink, not to the terminal', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'watch-console-rehearsal-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  assert.equal(run(['init', '--yes'], dir).code, 0);
+  const scenario = fileURLToPath(new URL('../examples/rehearsal.json', import.meta.url));
+  const result = run(
+    [
+      'rehearse',
+      '--config',
+      'security-watch.yaml',
+      '--input',
+      scenario,
+      '--sink',
+      'accepted',
+      '--output',
+      'r.json',
+    ],
+    dir,
+  );
+  assert.equal(result.code, 0, result.stderr);
+  assert.doesNotMatch(result.stdout, /^=== /m);
+  const report = JSON.parse(readFileSync(join(dir, 'r.json'), 'utf8'));
+  assert.equal(report.summary.delivery_states.accepted, 1);
+  assert.equal(report.summary.delivery_states.failed, 0);
+  assert.equal(report.frames[0].deliveries[0].channel, 'console');
+});
+
 test('--help groups the commands and hides the evaluation commands until --all', () => {
   const short = run(['--help'], tmpdir());
   assert.equal(short.code, 0);

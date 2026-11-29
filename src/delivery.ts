@@ -685,9 +685,10 @@ export async function deliverPending(
       }
       try {
         (settings.consoleWriter ?? ((value: string) => process.stdout.write(value)))(
-          // Terminal control sequences in advisory text must not reach the terminal.
+          // Terminal control sequences in advisory text must not reach the terminal, nor characters
+          // that reorder how the rest of a line is shown.
           `\n=== ${text.subject} ===\n${text.text}\n`.replace(
-            /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/g,
+            /[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,
             '',
           ),
         );

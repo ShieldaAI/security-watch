@@ -300,7 +300,7 @@ function doctorText(
     name_notices: string[];
     notification_routes: Record<string, string[]>;
   },
-  context: { config: string; missingRequired: string[]; sources: Config['sources'] },
+  context: { config: string; options: string; missingRequired: string[]; sources: Config['sources'] },
 ): string {
   const { sources } = context;
   const enabled = [
@@ -339,7 +339,7 @@ function doctorText(
   lines.push(
     '',
     report.ok
-      ? 'Next: security-watch scan --dry-run shows what the monitor would alert on now. Use --json for this report as JSON.'
+      ? `Next: security-watch scan${context.options ? ` ${context.options}` : ''} --dry-run shows what the monitor would alert on now. Use --json for this report as JSON.`
       : 'Fix the problems above, then run doctor again. Use --json for this report as JSON.',
   );
   return lines.join('\n');
@@ -1254,7 +1254,7 @@ async function main(): Promise<void> {
     const warnings = [
       ...missingNotification.map(
         (name) =>
-          `${name} is not set: alerts for that channel cannot be delivered yet. Scans still record findings, and scan --dry-run shows them.`,
+          `${name} is not set: alerts for that channel cannot be delivered, and scan and start report degraded until it is. scan --dry-run works without it, and the console channel needs no credentials.`,
       ),
       ...(packageInventory && !config.sources.osv && !config.sources.kev
         ? [
@@ -1346,6 +1346,13 @@ async function main(): Promise<void> {
       console.log(
         doctorText(report, {
           config: resolve(values.config ?? 'security-watch.yaml'),
+          // The next command, with the same files doctor was given.
+          options: [
+            ...(values.config ? [`--config ${shellArgument(values.config)}`] : []),
+            ...(values['credentials-file']
+              ? [`--credentials-file ${shellArgument(values['credentials-file'])}`]
+              : []),
+          ].join(' '),
           missingRequired,
           sources: config.sources,
         }),
@@ -1737,7 +1744,11 @@ async function main(): Promise<void> {
       if (values.notify) store.recoverSending();
       const delivery = { accepted: 0, failed: 0, unknown: 0 };
       const deliver = async () => {
-        const result = await deliverPending(store, config, safeHttp);
+        // Console alerts go to standard error here, so the JSON report on standard output stays
+        // readable by scripts; start prints them on standard output.
+        const result = await deliverPending(store, config, safeHttp, {
+          consoleWriter: (text) => process.stderr.write(text),
+        });
         delivery.accepted += result.accepted;
         delivery.failed += result.failed;
         delivery.unknown += result.unknown;

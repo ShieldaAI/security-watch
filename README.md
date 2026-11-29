@@ -40,7 +40,7 @@ npx @shieldaai/security-watch@1.5.0 scan --dry-run
 npx @shieldaai/security-watch@1.5.0 start
 ```
 
-- `init` reads the project's dependency files, writes them as an SBOM in `sboms/`, and creates `security-watch.yaml`, `systems.yaml` and `.env.example` in the current folder (use `--directory ./watch` to put them elsewhere). For a package inventory it turns on OSV, CISA KEV and EPSS besides cve.now and The Hacker News. Nothing is installed or run, and nothing is sent.
+- `init` reads the project's dependency files, writes them as an SBOM in `sboms/`, and creates `security-watch.yaml`, `systems.yaml` and `.env.example` in the current folder (use `--directory ./watch` to put them elsewhere). It turns on OSV (for the packages), CISA KEV and EPSS besides cve.now and The Hacker News. Nothing is installed or run, and nothing is sent.
 - Alerts go to `console` by default: they are printed in the terminal where `start` runs, so you need no Slack or email to try it. Add `--notifications slack`, `email`, or a combination such as `console,slack`, then put `SLACK_WEBHOOK_URL` or `SMTP_URL` in `.env` and pass `--credentials-file .env` to each command.
 - `doctor` checks the files and prints a readable report (`--json` for scripts). Missing Slack or email credentials are a warning, not a failure.
 - `scan --dry-run` runs one scan and prints the alerts it would send, without storing or sending anything (`--json` for the full report).

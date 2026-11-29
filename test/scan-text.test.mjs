@@ -89,3 +89,51 @@ test('alerts are printed in full up to a limit, recorded findings are listed, an
   );
   assert.match(quiet, /^Problems:\n- inventory:sbom: one entry left out$/m);
 });
+
+test('console delivery prints the alert once, without control or reordering characters', async () => {
+  const { Store } = await import('../dist/store.js');
+  const { deliverPending } = await import('../dist/delivery.js');
+  const { parseConfig } = await import('../dist/config.js');
+  const config = parseConfig({
+    version: 1,
+    notifications: { console: {} },
+    policy: { library: { levels: ['critical'], basis: 'source_severity', channels: ['console'] } },
+  });
+  const store = new Store(':memory:');
+  const unsafe = { ...finding(1), title: 'Parser \u001b[31missue‮ reversed' };
+  store.saveAssessment(unsafe, { action: 'notify', channels: ['console'], reason: 'rule' });
+  const written = [];
+  const noNetwork = async () => {
+    throw new Error('no network for console delivery');
+  };
+  const result = await deliverPending(store, config, noNetwork, {
+    consoleWriter: (text) => written.push(text),
+  });
+  assert.deepEqual(result, { accepted: 1, failed: 0, unknown: 0 });
+  assert.equal(written.length, 1);
+  assert.match(written[0], /^\n=== \[CRITICAL\] Parser \[31missue reversed ===\n/);
+  assert.doesNotMatch(written[0], /[\u001b‮]/);
+  // Delivered once: a second run finds nothing due.
+  assert.deepEqual(
+    await deliverPending(store, config, noNetwork, { consoleWriter: (text) => written.push(text) }),
+    {
+      accepted: 0,
+      failed: 0,
+      unknown: 0,
+    },
+  );
+  // A configuration without the console destination fails the job instead of printing.
+  const bare = parseConfig({
+    version: 1,
+    policy: { library: { levels: ['critical'], basis: 'source_severity', channels: [] } },
+  });
+  const other = new Store(':memory:');
+  other.saveAssessment(finding(2), { action: 'notify', channels: ['console'], reason: 'rule' });
+  const refused = await deliverPending(other, { ...bare, policy: config.policy }, noNetwork, {
+    consoleWriter: () => assert.fail('nothing is printed'),
+  });
+  assert.equal(refused.failed, 1);
+  assert.match(other.jobs()[0].last_error, /Console destination is not configured/);
+  store.close();
+  other.close();
+});

@@ -62,7 +62,7 @@ Models cannot run tools, change recipients, edit version ranges or establish tha
 
 ## What each release added
 
-- **1.5** makes the first run shorter: `init` turns on OSV, CISA KEV and EPSS for package inventories and sends alerts to the console by default; `doctor` and `scan --dry-run` print readable text (`--json` for machines); an optional `CVE_NOW_API_KEY` is sent to cve.now; `--help` groups the commands and hides the evaluation commands behind `--help --all`.
+- **1.5** makes the first run shorter: cve.now is read through its incremental list of changes (no more failed first polls), `init` turns on OSV for package inventories and CISA KEV and EPSS for every inventory, and sends alerts to the console by default; `doctor` and `scan --dry-run` print readable text (`--json` for machines); an optional `CVE_NOW_API_KEY` is sent to cve.now; `--help` groups the commands and hides the evaluation commands behind `--help --all`.
 - **1.4** answers in one command what the monitor answers over time (`security-watch check`: a project, a change since a git commit, a package, an advisory), gives AI coding agents the same checks through an [MCP server and a plugin](agents.md), and is published as a signed container image (`ghcr.io/shieldaai/security-watch`). 1.4.1 gives one finding and one alert for a package listed more than once in one system.
 - **1.3** added `shield-candidates`, mitigation status, [Shirudo](shirudo.md) and OpenVEX.
 - **1.2** read scores and exploitation reports from news and added EPSS.

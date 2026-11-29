@@ -104,7 +104,7 @@ Choose one setup command below. To start from your own code, use `init --project
 security-watch init --directory ./watch --yes
 ```
 
-`init --yes` creates a private configuration, an example inventory and `.env.example`. It checks cve.now and The Hacker News every 30 minutes, with a 40-minute news window. AI starts disabled and alerts go to the console. Interactive `init` also asks for a provider, model, timing and notification channels. Existing files are never replaced.
+`init --yes` creates a private configuration, an example inventory and `.env.example`. It checks cve.now, OSV, CISA KEV, EPSS and The Hacker News every 30 minutes, with a 40-minute news window. AI starts disabled and alerts go to the console. Interactive `init` also asks for a provider, model, timing and notification channels. Existing files are never replaced.
 
 Or start with Node.js, Python and OpenAI analysis:
 
