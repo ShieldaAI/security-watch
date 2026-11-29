@@ -580,6 +580,67 @@ test('the MCP server describes itself and its tools within directory limits', as
   }
 });
 
+test('MCP check tools take securitycontext and mark VulnCheck listings', async () => {
+  const root = project();
+  const asked = [];
+  const base = fakeHttp({ kev: [] });
+  const record = {
+    found: true,
+    cve: 'CVE-2021-44906',
+    known_exploited_entries: [{ list: 'vulncheck', added_date: '2026-10-23' }],
+    exploitation: {
+      known_exploited_by: ['vulncheck'],
+      vulncheck_known_exploited_since: '2026-10-23',
+      public_exploit_count: 5,
+      hackerone_reports: 6,
+    },
+  };
+  const http = async (url, options = {}) => {
+    if (!url.startsWith('https://api.securitycontext.com/')) return base(url, options);
+    asked.push(url);
+    if (url.includes('/v1/feed')) return { status: 200, headers: {}, body: JSON.stringify({ items: [] }) };
+    return url.endsWith('/CVE-2021-44906')
+      ? { status: 200, headers: {}, body: JSON.stringify(record) }
+      : { status: 404, headers: {}, body: '{}' };
+  };
+  try {
+    const { instance, sent, call } = server({ root, http });
+    await instance.handle({ jsonrpc: '2.0', id: 1, method: 'tools/list' });
+    const declared = sent[0].result.tools
+      .filter((tool) => tool.inputSchema.properties.securitycontext)
+      .map((tool) => tool.name);
+    assert.deepEqual(declared, [
+      'check_project_vulnerabilities',
+      'check_dependency_change',
+      'check_package',
+      'check_advisory',
+    ]);
+    const plain = await call('check_project_vulnerabilities');
+    assert.doesNotMatch(plain.result.content[0].text, /VulnCheck/);
+    assert.deepEqual(asked, [], 'nothing is asked without the flag');
+    const project_ = await call('check_project_vulnerabilities', { securitycontext: true });
+    assert.match(
+      project_.result.content[0].text,
+      /minimist 1\.2\.5: .*known exploited \(VulnCheck KEV\); 5 public exploits/,
+    );
+    const pkg = await call('check_package', {
+      packages: [{ ecosystem: 'npm', name: 'minimist', version: '1.2.5' }],
+      securitycontext: true,
+    });
+    assert.match(pkg.result.content[0].text, /known exploited \(VulnCheck KEV\)/);
+    const advisory = await call('check_advisory', { id: 'CVE-2021-44906', securitycontext: true });
+    assert.equal(advisory.result.isError, false);
+    assert.match(advisory.result.content[0].text, /VulnCheck KEV/);
+    for (const url of asked) assert.doesNotMatch(url, /minimist|lodash|1\.2\.5|4\.17\.20/);
+    // A value that is not true asks nothing.
+    asked.length = 0;
+    await call('check_project_vulnerabilities', { securitycontext: 'yes' });
+    assert.deepEqual(asked, []);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('MCP tools answer, and refuse paths outside the project', async () => {
   const root = project({ lodash: '4.17.20' }, { 'svc/package-lock.json': lockfile({ minimist: '1.2.5' }) });
   const outside = mkdtempSync(join(tmpdir(), 'sw-outside-'));

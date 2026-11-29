@@ -80,6 +80,11 @@ const epss = {
   type: 'boolean',
   description: 'Add FIRST EPSS exploit-probability scores (sends CVE IDs to api.first.org). Default: false.',
 };
+const securitycontext = {
+  type: 'boolean',
+  description:
+    "Also mark findings on VulnCheck's known-exploited list (several times larger than CISA's) and add public exploit counts and nuclei templates, from SecurityContext (sends CVE IDs, at most 30 per call, to api.securitycontext.com). Default: false.",
+};
 
 export const TOOLS = [
   {
@@ -98,6 +103,7 @@ export const TOOLS = [
         minSeverity,
         production,
         epss,
+        securitycontext,
       },
       additionalProperties: false,
     },
@@ -121,6 +127,7 @@ export const TOOLS = [
         },
         minSeverity,
         production,
+        securitycontext,
       },
       required: ['base'],
       additionalProperties: false,
@@ -158,6 +165,7 @@ export const TOOLS = [
           },
         },
         epss,
+        securitycontext,
       },
       required: ['packages'],
       additionalProperties: false,
@@ -176,6 +184,7 @@ export const TOOLS = [
           description: 'The advisory ID, such as CVE-2021-44906 or GHSA-xvch-5gv4-984h.',
         },
         path: pathProperty,
+        securitycontext,
       },
       required: ['id'],
       additionalProperties: false,
@@ -490,7 +499,13 @@ export class SecurityWatchMcpServer {
   }
 
   #options(signal: AbortSignal, args: Record<string, unknown>): CheckOptions {
-    return { http: this.#http, now: this.#now(), signal, ...(args.epss === true ? { epss: true } : {}) };
+    return {
+      http: this.#http,
+      now: this.#now(),
+      signal,
+      ...(args.epss === true ? { epss: true } : {}),
+      ...(args.securitycontext === true ? { securitycontext: true } : {}),
+    };
   }
 
   async #call(name: string, args: Record<string, unknown>, signal: AbortSignal): Promise<string> {

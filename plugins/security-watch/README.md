@@ -129,7 +129,7 @@ appears. It reads the monitor's database and changes nothing.
 - **Sends:** package names, ecosystems and versions to OSV (`api.osv.dev`) for each check, and
   advisory IDs to OSV for `check_advisory`. It downloads CISA's public Known Exploited
   Vulnerabilities file (`raw.githubusercontent.com`). With `epss: true`, CVE IDs go to FIRST
-  (`api.first.org`). File contents, paths, notes and your monitor's data never leave your
+  (`api.first.org`); with `securitycontext: true`, to SecurityContext (`api.securitycontext.com`). File contents, paths, notes and your monitor's data never leave your
   computer, and nothing goes to Shielda: no account, no telemetry. See [PRIVACY.md](PRIVACY.md).
 - **Writes:** only `write_sbom`, to the path you name inside the project, and it refuses to
   replace an existing file unless asked. The other tools only read. When you ask the agent to fix

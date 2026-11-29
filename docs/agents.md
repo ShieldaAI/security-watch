@@ -14,7 +14,8 @@ configuration, nothing stored.
 - **CISA's Known Exploited Vulnerabilities catalog**: findings it lists are marked and sorted first.
 - **FIRST EPSS**, only when asked (`--epss`, or `epss: true` in the MCP tools): the estimated
   probability of exploitation in the next 30 days.
-- **SecurityContext**, only when asked (`check --securitycontext`; not in the MCP tools yet):
+- **SecurityContext**, only when asked (`check --securitycontext`, or `securitycontext: true` in the
+  MCP check tools):
   VulnCheck's known exploited list, which is several times larger than CISA's, marks findings
   exploited (`exploited_by` names the list, so a `--fail-on` gate fails on them), and public
   exploit counts, nuclei templates and HackerOne reports are added as `exploit_signals`. At most 30
@@ -69,15 +70,15 @@ home folder (where some hosts start servers), the server asks the client for its
 the first project folder it names. Every tool's `path` must stay inside the project; links that
 lead out are refused.
 
-| Tool                            | What it does                                                                                                                                                                                                                          | Network  | Writes |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------ |
-| `check_project_vulnerabilities` | Every known vulnerability and malicious package in the installed versions, most urgent first, with the fixed version and the file, or the packages of an `sbom` file inside the project. `path`, `minSeverity`, `production`, `epss`. | OSV, KEV | no     |
-| `check_dependency_change`       | Compares dependency files at `base` (a git ref) with the working tree: what the change brings in, what it fixes, which packages were added, removed or changed.                                                                       | OSV, KEV | no     |
-| `check_package`                 | Up to 50 `packages` (`ecosystem`, `name`, optional `version`) before you add or upgrade them; flags OSV malicious-package records.                                                                                                    | OSV, KEV | no     |
-| `check_advisory`                | Looks up a CVE, GHSA, PYSEC, RUSTSEC, GO or MAL identifier, follows its aliases to the records that name packages, and says whether the project is affected, has the package at a safe version, or does not use it.                   | OSV, KEV | no     |
-| `list_dependencies`             | Files read, packages per ecosystem, packages without an exact version, files that could not be read; `includePackages` lists them all.                                                                                                | none     | no     |
-| `write_sbom`                    | A CycloneDX 1.6 SBOM at `output` inside the project, with optional name, owner, environment, note and exposure. Replaces an existing file only with `overwrite: true` and only if it is an SBOM; never writes into hidden folders.    | none     | yes    |
-| `list_watch_findings`           | Open findings of your running monitor: priority, system, owner, fix. Listed only when `SECURITY_WATCH_CONFIG` names its configuration. Reads its database, changes nothing.                                                           | none     | no     |
+| Tool                            | What it does                                                                                                                                                                                                                                             | Network  | Writes |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------ |
+| `check_project_vulnerabilities` | Every known vulnerability and malicious package in the installed versions, most urgent first, with the fixed version and the file, or the packages of an `sbom` file inside the project. `path`, `minSeverity`, `production`, `epss`, `securitycontext`. | OSV, KEV | no     |
+| `check_dependency_change`       | Compares dependency files at `base` (a git ref) with the working tree: what the change brings in, what it fixes, which packages were added, removed or changed. `securitycontext`.                                                                       | OSV, KEV | no     |
+| `check_package`                 | Up to 50 `packages` (`ecosystem`, `name`, optional `version`) before you add or upgrade them; flags OSV malicious-package records. `epss`, `securitycontext`.                                                                                            | OSV, KEV | no     |
+| `check_advisory`                | Looks up a CVE, GHSA, PYSEC, RUSTSEC, GO or MAL identifier, follows its aliases to the records that name packages, and says whether the project is affected, has the package at a safe version, or does not use it. `securitycontext`.                   | OSV, KEV | no     |
+| `list_dependencies`             | Files read, packages per ecosystem, packages without an exact version, files that could not be read; `includePackages` lists them all.                                                                                                                   | none     | no     |
+| `write_sbom`                    | A CycloneDX 1.6 SBOM at `output` inside the project, with optional name, owner, environment, note and exposure. Replaces an existing file only with `overwrite: true` and only if it is an SBOM; never writes into hidden folders.                       | none     | yes    |
+| `list_watch_findings`           | Open findings of your running monitor: priority, system, owner, fix. Listed only when `SECURITY_WATCH_CONFIG` names its configuration. Reads its database, changes nothing.                                                                              | none     | no     |
 
 Results are plain text written for the agent to read and quote. Findings from one session share a
 15-minute cache of the KEV catalog and OSV records, so repeated checks are fast; package queries
