@@ -134,6 +134,14 @@ test('research packet binds a complete half-open backup cohort and exports only 
   assert.deepEqual(await createPilotCasePacket(clone, window), packet);
   await rejected(() => createPilotCasePacket(f.dbPath, window));
 });
+test('a cohort routed to the console channel, alone or with the others, makes a packet', async (t) => {
+  const f = setup(t);
+  f.add('console', 'notify', ['console'], {}, start + 100);
+  f.add('all', 'notify', ['slack', 'email', 'console'], {}, start + 200);
+  const packet = await createPilotCasePacket(await f.backup(), window);
+  assert.equal(packet.cases.length, 2);
+});
+
 test('pairs score actual saved routing eligibility regardless of delivery success or model conclusions', async (t) => {
   const f = setup(t);
   f.add('urgent-visible', 'notify', ['email', 'slack']);

@@ -27,7 +27,7 @@ export type PilotFeedback = z.infer<typeof feedbackSchema>;
 type Label = z.infer<typeof label>;
 const decision = z.object({
   action: z.enum(['notify', 'digest', 'record']),
-  channels: z.array(z.enum(['slack', 'email'])).max(2),
+  channels: z.array(z.enum(['slack', 'email', 'console'])).max(3),
   review: z.enum(['ai_general_news', 'ai_not_affected', 'ai_irrelevant']).optional(),
 });
 const lookup = z.strictObject({
@@ -46,7 +46,7 @@ export interface PilotCasePacket {
   cases: Case[];
 }
 const deliveryJob = z.object({
-  channel: z.enum(['slack', 'email']),
+  channel: z.enum(['slack', 'email', 'console']),
   mode: z.enum(['notify', 'digest']),
   status: z.enum(['pending', 'sending', 'accepted', 'unknown', 'failed']),
   accepted_at: z.number().int().nonnegative().max(8.64e15).nullable(),
@@ -114,7 +114,7 @@ function readCohort(
   };
   const routes: Cohort['routes'] = new Map();
   const deliveryRevisions: DeliveryRevision[] = [];
-  // Read only typed metadata for the two possible channels on each exact immutable revision.
+  // Read only typed metadata for the three possible channels on each exact immutable revision.
   const jobsForRevision = includeDelivery
     ? db.prepare(
         `SELECT channel,status,accepted_at,length(CAST(payload AS BLOB)) AS bytes,
@@ -123,7 +123,7 @@ function readCohort(
        json_extract(payload,'$.assessment.id') IS ? AND json_extract(payload,'$.assessment.event_id') IS ?
        AND json_extract(payload,'$.assessment.system_id') IS ? AND json_extract(payload,'$.assessment.component_id') IS ?
      END AS same_target
-     FROM notifications WHERE finding_id=? AND revision=? AND (? OR (accepted_at>=? AND accepted_at<?)) LIMIT 3`,
+     FROM notifications WHERE finding_id=? AND revision=? AND (? OR (accepted_at>=? AND accepted_at<?)) LIMIT 4`,
       )
     : undefined;
   let notificationBytes = 0;
