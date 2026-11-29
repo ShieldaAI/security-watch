@@ -143,7 +143,7 @@ Without AI, library matching is deterministic and product or news matches stay "
 What leaves your machine:
 
 - cve.now receives npm package names and exact versions. OSV, when on, receives package ecosystems, names and versions. `check` and the MCP server send the same to OSV and nothing to cve.now.
-- FIRST receives CVE identifiers when EPSS is on.
+- FIRST receives CVE identifiers when EPSS is on, and SecurityContext (api.securitycontext.com) when `sources.securitycontext` is on.
 - The CISA KEV catalog and the news feeds are downloaded with ordinary requests.
 - Nothing else, unless you configure a model provider, Slack, email or a heartbeat. A model receives matched package and product names and versions plus selected evidence; Slack and email receive the alerts.
 

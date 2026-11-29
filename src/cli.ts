@@ -308,6 +308,7 @@ function doctorText(
     sources.osv && 'OSV',
     sources.kev && 'CISA KEV',
     sources.epss && 'EPSS',
+    sources.securitycontext && 'SecurityContext',
     sources.github && 'GitHub advisories',
     sources.hacker_news && 'The Hacker News',
     sources.feeds.length && `${sources.feeds.length} feed(s)`,

@@ -98,7 +98,11 @@ function groupEvidence(input: Evidence[], knownEvents: ReadonlySet<string> = new
     for (const id of ids) aliasGroups.set(id, group);
   }
   const news = new Map<string, Group>();
-  for (const item of evidence.filter((item) => item.kind === 'news' || item.kind === 'kev')) {
+  // A known-exploited entry its source took back (SecurityContext found the CVE off VulnCheck's
+  // list) no longer applies.
+  for (const item of evidence.filter(
+    (item) => item.kind === 'news' || (item.kind === 'kev' && !item.withdrawn),
+  )) {
     const matches = new Set(
       identifiers(item)
         .map((id) => aliasGroups.get(id))
@@ -117,7 +121,7 @@ function groupEvidence(input: Evidence[], knownEvents: ReadonlySet<string> = new
     }
   }
   // Known exploitation applies to a cited CVE whether or not an advisory record has arrived yet.
-  for (const item of evidence.filter((item) => item.kind === 'kev'))
+  for (const item of evidence.filter((item) => item.kind === 'kev' && !item.withdrawn))
     for (const event of new Set(identifiers(item))) news.get(event)?.evidence.push(item);
   return [...groups.values(), ...news.values()];
 }
