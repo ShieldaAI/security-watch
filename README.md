@@ -34,10 +34,10 @@ Exit code 1 means an installed version is affected at or above `--fail-on` (high
 `check` answers once. The monitor keeps your list, reads new advisories and news on a schedule (every 30 minutes in the starter setup), and alerts when something matches. In the project folder:
 
 ```sh
-npx @shieldaai/security-watch@1.5.0 init --project . --yes
-npx @shieldaai/security-watch@1.5.0 doctor
-npx @shieldaai/security-watch@1.5.0 scan --dry-run
-npx @shieldaai/security-watch@1.5.0 start
+npx @shieldaai/security-watch@1.6.0 init --project . --yes
+npx @shieldaai/security-watch@1.6.0 doctor
+npx @shieldaai/security-watch@1.6.0 scan --dry-run
+npx @shieldaai/security-watch@1.6.0 start
 ```
 
 - `init` reads the project's dependency files, writes them as an SBOM in `sboms/`, and creates `security-watch.yaml`, `systems.yaml` and `.env.example` in the current folder (use `--directory ./watch` to put them elsewhere). It turns on OSV (for the packages), CISA KEV and EPSS besides cve.now and The Hacker News. Nothing is installed or run, and nothing is sent.
@@ -117,14 +117,14 @@ What it does not have: fix pull requests, a web interface, portfolio views or a 
 
 ## Run in Docker
 
-Each release is published as `ghcr.io/shieldaai/security-watch:1.5.0` for linux/amd64 and linux/arm64, with an SBOM, build provenance and a Sigstore-signed attestation. The repository includes a `compose.yaml`. [Run with Docker](docs/docker.md) has the commands, including how to verify the image.
+Each release is published as `ghcr.io/shieldaai/security-watch:1.6.0` for linux/amd64 and linux/arm64, with an SBOM, build provenance and a Sigstore-signed attestation. The repository includes a `compose.yaml`. [Run with Docker](docs/docker.md) has the commands, including how to verify the image.
 
 ## Send SBOMs from CI
 
 Dependencies change with every merge, so let your pipeline send a fresh SBOM to the monitor's receiver. With GitHub Actions:
 
 ```yaml
-- uses: ShieldaAI/security-watch@v1.5.0
+- uses: ShieldaAI/security-watch@v1.6.0
   with:
     system-id: my-app
     owner: Dana, platform team
@@ -132,7 +132,7 @@ Dependencies change with every merge, so let your pipeline send a fresh SBOM to 
     upload-token: ${{ secrets.SECURITY_WATCH_INTAKE_TOKEN }}
 ```
 
-In any other pipeline with Node.js 24: `npx --yes @shieldaai/security-watch@1.5.0 sbom --system-id my-app --upload https://watch.example.com:8787`. SBOMs from Trivy, Syft, cdxgen or GitHub's dependency graph are accepted as they are. See [watch a project from its dependency files](docs/sbom.md) for the receiver setup, GitLab CI and tokens.
+In any other pipeline with Node.js 24: `npx --yes @shieldaai/security-watch@1.6.0 sbom --system-id my-app --upload https://watch.example.com:8787`. SBOMs from Trivy, Syft, cdxgen or GitHub's dependency graph are accepted as they are. See [watch a project from its dependency files](docs/sbom.md) for the receiver setup, GitLab CI and tokens.
 
 ## AI analysis (optional)
 

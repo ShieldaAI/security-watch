@@ -2,9 +2,9 @@
 
 Versions follow [semantic versioning](https://semver.org/). What counts as a compatible change is defined in the [compatibility policy](docs/compatibility.md).
 
-## 1.6.0 (unreleased)
+## 1.6.0
 
-An optional source for what is known about exploiting a finding's CVE. Off by default; nothing changes for existing configurations.
+An optional source for what is known about exploiting a finding's CVE, in the monitor, `check` and the MCP tools. Off by default; nothing changes for existing configurations, and the database schema stays at 8. To be published under the default `latest` tag; the GitHub Action is used as `uses: ShieldaAI/security-watch@v1.6.0`, the image is `ghcr.io/shieldaai/security-watch:1.6.0`.
 
 ### Added
 

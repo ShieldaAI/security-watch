@@ -15,7 +15,7 @@ You do not have to write an inventory by hand. Security Watch can read the lockf
 ## Start from a project
 
 ```sh
-npx @shieldaai/security-watch@1.5.0 init --directory ./watch --yes --project ../checkout-api
+npx @shieldaai/security-watch@1.6.0 init --directory ./watch --yes --project ../checkout-api
 ```
 
 This reads `../checkout-api`, writes `watch/sboms/checkout-api.cdx.json`, and creates a monitor whose inventory is that folder of SBOMs. Repeat `--project` for more projects; each becomes one system. For a package inventory, `init` turns on OSV (the advisory source that covers ecosystems other than npm), CISA KEV and EPSS. Alerts go to the console until you add `--notifications slack` or `email`.
@@ -127,7 +127,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - id: sbom
-        uses: ShieldaAI/security-watch@v1.5.0
+        uses: ShieldaAI/security-watch@v1.6.0
         with:
           system-id: checkout-api
           owner: Dana, platform team
@@ -143,7 +143,7 @@ To use an SBOM made by another tool, pass it as `sbom-file`; the action checks t
 
 ```yaml
 - run: trivy image --format cyclonedx --output image.cdx.json "$IMAGE"
-- uses: ShieldaAI/security-watch@v1.5.0
+- uses: ShieldaAI/security-watch@v1.6.0
   with:
     sbom-file: image.cdx.json
     system-id: checkout-image
@@ -160,7 +160,7 @@ Any job with Node.js 24.10 or newer can run the command:
 security-watch-sbom:
   image: node:24-slim
   script:
-    - npx --yes @shieldaai/security-watch@1.5.0 sbom --system-id checkout-api --output security-watch.cdx.json --upload https://watch.example.com:8787
+    - npx --yes @shieldaai/security-watch@1.6.0 sbom --system-id checkout-api --output security-watch.cdx.json --upload https://watch.example.com:8787
   artifacts:
     paths: [security-watch.cdx.json]
 ```

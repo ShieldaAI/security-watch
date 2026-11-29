@@ -12,7 +12,7 @@ This page covers the ways to set up a Security Watch monitor, from one project t
 
 ## Install
 
-You need a computer that stays on (a small server is enough) and [Node.js](https://nodejs.org/) version 24.10.0 or newer. Run it with `npx @shieldaai/security-watch@1.5.0`, or install it:
+You need a computer that stays on (a small server is enough) and [Node.js](https://nodejs.org/) version 24.10.0 or newer. Run it with `npx @shieldaai/security-watch@1.6.0`, or install it:
 
 ```sh
 npm install --global @shieldaai/security-watch
@@ -24,7 +24,7 @@ To build and install from a source checkout:
 npm ci
 npm run check
 npm pack
-npm install --global ./shieldaai-security-watch-1.5.0.tgz
+npm install --global ./shieldaai-security-watch-1.6.0.tgz
 ```
 
 ## Get started
@@ -153,7 +153,7 @@ intake:
 
 ```yaml
 # GitHub Actions: makes the SBOM and sends it; the job fails if the monitor refuses it
-- uses: ShieldaAI/security-watch@v1.5.0
+- uses: ShieldaAI/security-watch@v1.6.0
   with:
     system-id: my-app
     owner: Dana, platform team
@@ -163,7 +163,7 @@ intake:
 
 ```sh
 # Any other pipeline with Node.js 24 and SECURITY_WATCH_INTAKE_TOKEN set
-npx --yes @shieldaai/security-watch@1.5.0 sbom --system-id my-app --upload https://watch.example.com:8787
+npx --yes @shieldaai/security-watch@1.6.0 sbom --system-id my-app --upload https://watch.example.com:8787
 ```
 
 [Watch a project from its dependency files](sbom.md) covers the files that are read, GitLab CI, the receiver (tokens limited to some systems, TLS, Docker), other ways to deliver SBOMs, and SBOMs from Trivy, Syft, cdxgen or GitHub's dependency graph, which are accepted as they are.

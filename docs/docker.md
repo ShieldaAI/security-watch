@@ -7,7 +7,7 @@ Each release is published as `ghcr.io/shieldaai/security-watch` for linux/amd64 
 Check it before you run it:
 
 ```sh
-gh attestation verify oci://ghcr.io/shieldaai/security-watch:1.5.0 --repo ShieldaAI/security-watch
+gh attestation verify oci://ghcr.io/shieldaai/security-watch:1.6.0 --repo ShieldaAI/security-watch
 ```
 
 It confirms the image was built by this repository's release workflow from the tagged commit.
@@ -18,7 +18,7 @@ It confirms the image was built by this repository's release workflow from the t
 docker volume create security-watch-data
 docker run --rm --user 0 --entrypoint chown \
   --mount type=volume,src=security-watch-data,dst=/data \
-  ghcr.io/shieldaai/security-watch:1.5.0 "$(id -u):$(id -g)" /data
+  ghcr.io/shieldaai/security-watch:1.6.0 "$(id -u):$(id -g)" /data
 docker run --rm --name security-watch \
   --user "$(id -u):$(id -g)" \
   --read-only --cap-drop ALL --security-opt no-new-privileges \
@@ -27,10 +27,10 @@ docker run --rm --name security-watch \
   --mount type=bind,src="$(pwd)/watch/security-watch.yaml",dst=/config/security-watch.yaml,readonly \
   --mount type=bind,src="$(pwd)/watch/systems.yaml",dst=/config/systems.yaml,readonly \
   --mount type=volume,src=security-watch-data,dst=/data \
-  ghcr.io/shieldaai/security-watch:1.5.0 start --config /config/security-watch.yaml
+  ghcr.io/shieldaai/security-watch:1.6.0 start --config /config/security-watch.yaml
 ```
 
-To build the image from a checkout instead, run `docker build -t ghcr.io/shieldaai/security-watch:1.5.0 .` first; the commands stay the same.
+To build the image from a checkout instead, run `docker build -t ghcr.io/shieldaai/security-watch:1.6.0 .` first; the commands stay the same.
 
 Before running, set `inventory: /config/systems.yaml` and `database: /data/watch.db` in the container's configuration. Create `watch/.env` privately with only the credentials you use; it is not loaded automatically by the npm CLI. Keep configuration, inventory and `.env` readable only by your user, for example with `chmod 600` on those files. The short initialization command assigns the data volume to your UID/GID; the application itself then runs as that user. Your Docker VM must be able to access the configuration/inventory bind mounts. Add a read-only mount under `/config` for any imported lockfile or SBOM folder (for example `--mount type=bind,src="$(pwd)/watch/sboms",dst=/config/sboms,readonly`) and use the matching path in the inventory.
 
