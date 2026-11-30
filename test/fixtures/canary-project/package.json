@@ -1,0 +1,10 @@
+{
+  "name": "security-watch-canary",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Known-vulnerable versions for the daily canary. Never installed.",
+  "dependencies": {
+    "lodash": "4.17.20",
+    "minimist": "1.2.5"
+  }
+}

@@ -69,7 +69,7 @@ http.request=()=>{throw new Error('TEST_UNEXPECTED_NETWORK');};globalThis.fetch=
 `,
   );
   for (let run = 0; run < 2; run++) {
-    const result = spawnSync(process.execPath, ['--import', hook, cli, 'scan', '--dry-run'], {
+    const result = spawnSync(process.execPath, ['--import', hook, cli, 'scan', '--dry-run', '--json'], {
       cwd: dir,
       env: { ...process.env, WATCH_CLI_DRY_MODEL_KEY: 'fixture-key-only' },
       encoding: 'utf8',

@@ -66,7 +66,7 @@ test('library setup enables OSV and makes vendor and heartbeat settings visible'
   assert.equal(inventory.systems[0].components.length, 2);
   assert.equal(inventory.systems[0].components[0].version, undefined);
   assert.equal(inventory.systems[0].environment, 'unknown');
-  const doctor = run(['doctor', '--config', config]);
+  const doctor = run(['doctor', '--json', '--config', config]);
   assert.equal(doctor.status, 2);
   const report = JSON.parse(doctor.stdout);
   assert.equal(report.sources.osv, true);

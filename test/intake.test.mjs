@@ -482,13 +482,13 @@ ${tls ? '  tls_cert_file: ./cert.pem\n  tls_key_file: ./key.pem\n' : ''}`,
     SECURITY_WATCH_INTAKE_TOKEN: TOKEN,
     ...(tls ? { NODE_EXTRA_CA_CERTS: join(watch, 'cert.pem') } : {}),
   };
-  const doctor = spawnCli(['doctor', '--config', join(watch, 'security-watch.yaml')], { env });
+  const doctor = spawnCli(['doctor', '--json', '--config', join(watch, 'security-watch.yaml')], { env });
   const report = JSON.parse(doctor.stdout);
   assert.deepEqual(report.problems, []);
   assert.deepEqual(report.intake.tokens, [
     { token_env: 'SECURITY_WATCH_INTAKE_TOKEN', systems: ['*'], present: true },
   ]);
-  const noToken = spawnCli(['doctor', '--config', join(watch, 'security-watch.yaml')], {
+  const noToken = spawnCli(['doctor', '--json', '--config', join(watch, 'security-watch.yaml')], {
     env: { ...env, SECURITY_WATCH_INTAKE_TOKEN: '' },
   });
   assert.equal(JSON.parse(noToken.stdout).ok, false);

@@ -261,7 +261,7 @@ test('review history, source evidence and pending work survive retention and bac
   const backup = join(dir, 'backup.db');
   await store.backup(backup);
   const result = await verifyBackup(backup);
-  assert.equal(result.verified_schema_version, 7);
+  assert.equal(result.verified_schema_version, 8);
 });
 
 test('schema 5 migration adds an empty queue and the next assessment enrolls existing dismissals', (t) => {

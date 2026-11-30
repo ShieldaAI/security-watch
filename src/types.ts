@@ -4,7 +4,7 @@ import type { MitigationSource, MitigationStatus } from './mitigations.js';
 export type Severity = 'unknown' | 'low' | 'medium' | 'high' | 'critical';
 export type Category = 'library' | 'product' | 'news' | 'malware' | 'health';
 export type Applicability = 'affected' | 'not_affected' | 'unknown' | 'conflicting' | 'relevant';
-export type Channel = 'slack' | 'email';
+export type Channel = 'slack' | 'email' | 'console';
 export interface Provenance {
   source: string;
   reference?: string;
@@ -213,6 +213,8 @@ export interface Config {
     osv: boolean;
     github: boolean;
     github_token_env: string;
+    /** The variable holding an optional cve.now API key. Default CVE_NOW_API_KEY. */
+    cve_now_api_key_env?: string;
     kev: boolean;
     feeds: string[];
     vendor_feeds?: ('nodejs' | 'python' | 'php')[];
@@ -251,6 +253,8 @@ export interface Config {
   notifications: {
     slack?: { webhook_url_env: string };
     email?: { smtp_url_env: string; from: string; to: string[] };
+    /** Alerts printed to standard output by the process that delivers them. */
+    console?: Record<string, never>;
     max_attempts: number;
   };
   monitoring?: {

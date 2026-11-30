@@ -300,6 +300,7 @@ export async function runRehearsal(options: {
   config.notifications = {
     max_attempts: config.notifications.max_attempts,
     slack: { webhook_url_env: 'REHEARSAL_SLACK' },
+    console: {},
     email: {
       smtp_url_env: 'REHEARSAL_SMTP',
       from: 'rehearsal@example.invalid',
@@ -334,6 +335,12 @@ export async function runRehearsal(options: {
       ? { accepted: [], rejected: [...message.to] }
       : { accepted: [...message.to], rejected: [] };
   };
+  // Console alerts go to the same sink: nothing is printed. A console cannot refuse a message, so a
+  // failing sink leaves the receipt unknown, as an interrupted write would.
+  const consoleWriter = () => {
+    sinkCalls++;
+    if (sink === 'failed' || sink === 'unknown') throw new Error('Simulated console failure');
+  };
   const key = randomBytes(32);
   const ref: Reference = (domain, value) =>
     createHmac('sha256', key)
@@ -366,7 +373,8 @@ export async function runRehearsal(options: {
         },
       });
       const elapsed = performance.now() - started;
-      if (sink !== 'disabled') await deliverPending(store, config, http, now, email, undefined, credentials);
+      if (sink !== 'disabled')
+        await deliverPending(store, config, http, { now, emailSender: email, credentials, consoleWriter });
       if (store.findings().length > 2000 || store.jobs().length > 4000 || store.evidence().length > 1000)
         throw new Error();
       frames.push(projectFrame(store, frame.evidence, ref, index, now, elapsed, scan.degraded));
@@ -402,7 +410,12 @@ export async function runRehearsal(options: {
     const beforeProbeCalls = sinkCalls;
     const terminal = store.jobs().filter((job) => job.status !== 'pending');
     if (sink !== 'disabled')
-      await deliverPending(store, config, http, lastTime, email, undefined, credentials);
+      await deliverPending(store, config, http, {
+        now: lastTime,
+        emailSender: email,
+        credentials,
+        consoleWriter,
+      });
     const afterProbe = new Map(store.jobs().map((job) => [job.id, job]));
     if (terminal.some((job) => canonicalHash(job) !== canonicalHash(afterProbe.get(job.id))))
       throw new Error();

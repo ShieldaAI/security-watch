@@ -1818,6 +1818,9 @@ export async function collectSources(
     owed: checkpoints['cve_now:owed'],
     lookups: checkpoints['cve_now:lookups'],
     refusedSince: Number(checkpoints['cve_now:refused_since']) || undefined,
+    listing: checkpoints['cve_now:listing'],
+    apiKey: process.env[config.sources.cve_now_api_key_env ?? 'CVE_NOW_API_KEY']?.trim() || undefined,
+    apiKeyEnv: config.sources.cve_now_api_key_env ?? 'CVE_NOW_API_KEY',
   };
   if (config.sources.cve_now)
     jobs.push({
@@ -1881,6 +1884,9 @@ export async function collectSources(
       if (state.nextUnconfirmed !== undefined)
         result.checkpoints[`${job.source}:unconfirmed`] = state.nextUnconfirmed;
     }
+    // Where the service's list of changes ended, so the next poll asks only for what changed since.
+    if (job.source === 'cve_now' && cveNowState.nextListing !== undefined)
+      result.checkpoints['cve_now:listing'] = cveNowState.nextListing ?? '';
     if (job.source === 'cve_now' && cveNowState.nextRefusedSince !== undefined)
       result.checkpoints['cve_now:refused_since'] = String(cveNowState.nextRefusedSince ?? '');
     const evidence = (Array.isArray(collected) ? collected : collected.evidence).filter((item) => {

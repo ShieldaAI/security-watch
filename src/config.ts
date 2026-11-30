@@ -78,8 +78,8 @@ function sameModel(first: ModelSpec, second: ModelSpec): boolean {
 const envName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/);
 const severity = z.enum(['unknown', 'low', 'medium', 'high', 'critical']);
 const channels = z
-  .array(z.enum(['slack', 'email']))
-  .max(2)
+  .array(z.enum(['slack', 'email', 'console']))
+  .max(3)
   .refine((a) => new Set(a).size === a.length, 'Duplicate channel');
 const retentionDays = z.number().int().min(1).max(3650).optional();
 const model = z
@@ -118,6 +118,7 @@ export const configSchema = z
     sources: z
       .object({
         cve_now: z.boolean().default(true),
+        cve_now_api_key_env: envName.default('CVE_NOW_API_KEY'),
         hacker_news: z.boolean().default(true),
         osv: z.boolean().default(false),
         github: z.boolean().default(false),
@@ -134,6 +135,7 @@ export const configSchema = z
       .strict()
       .default({
         cve_now: true,
+        cve_now_api_key_env: 'CVE_NOW_API_KEY',
         hacker_news: true,
         osv: false,
         github: false,
@@ -208,6 +210,9 @@ export const configSchema = z
     notifications: z
       .object({
         slack: z.object({ webhook_url_env: envName }).strict().optional(),
+        // Alerts printed to the terminal (standard output) of the process that delivers them: start,
+        // or scan --notify. Needs no credentials; for trying the monitor out, or a log collector.
+        console: z.object({}).strict().optional(),
         email: z
           .object({ smtp_url_env: envName, from: z.email(), to: z.array(z.email()).min(1).max(20) })
           .strict()
@@ -474,7 +479,7 @@ export function missingCredentials(config: Config): string[] {
   ]);
   for (const channel of destinations) {
     const spec = config.notifications[channel];
-    if (spec) {
+    if (spec && channel !== 'console') {
       const env = 'webhook_url_env' in spec ? spec.webhook_url_env : spec.smtp_url_env;
       if (!process.env[env]) missing.push(env);
     }
