@@ -93,6 +93,30 @@ export interface EpssScore {
   /** The day FIRST computed it, YYYY-MM-DD. */
   date: string;
 }
+/**
+ * What SecurityContext knows about exploiting a finding's CVE. Shown only; not part of a finding's
+ * revision or review. A VulnCheck listing changes the finding through known-exploited evidence instead.
+ */
+export interface ExploitSignals {
+  /** The CVE it is for: the one of the finding's CVEs with the most signals. */
+  cve: string;
+  /** Public exploits and proofs of concept counted (the dataset keeps at most 100 links). */
+  public_exploits: number;
+  /** The date of the first public exploit, YYYY-MM-DD. */
+  first_public_exploit?: string;
+  /** Added to VulnCheck's known exploited list, YYYY-MM-DD. */
+  vulncheck_kev?: string;
+  /** Added to CISA's catalog, YYYY-MM-DD. */
+  cisa_kev?: string;
+  /** A projectdiscovery/nuclei-templates template that detects it. */
+  nuclei_template?: string;
+  /** A published initial-access exploit, YYYY-MM-DD. */
+  initial_access?: string;
+  /** HackerOne reports that cite it. */
+  hackerone_reports?: number;
+  /** The day of the lookup, YYYY-MM-DD. */
+  checked: string;
+}
 /** Where a reader should look to confirm a finding. Copied from the inventory; not security evidence. */
 export interface FindingLocation {
   system: string;
@@ -220,6 +244,11 @@ export interface Config {
     vendor_feeds?: ('nodejs' | 'python' | 'php')[];
     /** Look up FIRST's EPSS for the CVEs of current findings (CVE identifiers only). Default false. */
     epss?: boolean;
+    /**
+     * Look up SecurityContext for the CVEs of current findings (CVE identifiers only): exploit
+     * signals shown with a finding, and VulnCheck's known-exploited list as evidence. Default false.
+     */
+    securitycontext?: boolean;
   };
   models: {
     enabled: boolean;
@@ -309,6 +338,8 @@ export interface Assessment {
   location?: FindingLocation;
   /** EPSS for the finding's CVE when `sources.epss` is on. Shown only; changes nothing. */
   epss?: EpssScore;
+  /** SecurityContext's exploit signals when `sources.securitycontext` is on. Shown only; changes nothing. */
+  exploit_signals?: ExploitSignals;
   /** Runtime mitigation status, one per configured source that covers the system. Shown only; changes nothing. */
   mitigations?: MitigationStatus[];
   /** News-only or generic product context without deterministic package applicability. */

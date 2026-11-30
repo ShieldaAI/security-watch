@@ -14,22 +14,29 @@ configuration, nothing stored.
 - **CISA's Known Exploited Vulnerabilities catalog**: findings it lists are marked and sorted first.
 - **FIRST EPSS**, only when asked (`--epss`, or `epss: true` in the MCP tools): the estimated
   probability of exploitation in the next 30 days.
+- **SecurityContext**, only when asked (`check --securitycontext`, or `securitycontext: true` in the
+  MCP check tools):
+  VulnCheck's known exploited list, which is several times larger than CISA's, marks findings
+  exploited (`exploited_by` names the list, so a `--fail-on` gate fails on them), and public
+  exploit counts, nuclei templates and HackerOne reports are added as `exploit_signals`. At most 30
+  CVEs are looked up per check (anonymous use allows 60 requests a minute); the rest are named in a
+  note. A failed lookup is a note, not an incomplete check.
 
 News, cve.now, vendor feeds and AI models are monitor features; the one-off checks do not use them.
 
 **What is sent:** package ecosystems, names and versions to OSV, advisory IDs to OSV, and CVE IDs to
-FIRST when EPSS is asked for. The KEV catalog is a public file that is downloaded. File contents,
+FIRST when EPSS is asked for and to SecurityContext (api.securitycontext.com) when it is asked for. The KEV catalog is a public file that is downloaded. File contents,
 paths and notes never leave the machine.
 
 ## On the command line
 
 ```sh
-npx --yes @shieldaai/security-watch@1.5.0 check                       # the current folder
-npx --yes @shieldaai/security-watch@1.5.0 check ./services/api --production
-npx --yes @shieldaai/security-watch@1.5.0 check --base origin/main... # only what this branch changed
-npx --yes @shieldaai/security-watch@1.5.0 check --package npm:lodash@4.17.21 --package pypi:requests@2.32.4
-npx --yes @shieldaai/security-watch@1.5.0 check --advisory CVE-2021-44906
-npx --yes @shieldaai/security-watch@1.5.0 check --sbom image.cdx.json   # Trivy, Syft, cdxgen, GitHub
+npx --yes @shieldaai/security-watch@1.6.0 check                       # the current folder
+npx --yes @shieldaai/security-watch@1.6.0 check ./services/api --production
+npx --yes @shieldaai/security-watch@1.6.0 check --base origin/main... # only what this branch changed
+npx --yes @shieldaai/security-watch@1.6.0 check --package npm:lodash@4.17.21 --package pypi:requests@2.32.4
+npx --yes @shieldaai/security-watch@1.6.0 check --advisory CVE-2021-44906
+npx --yes @shieldaai/security-watch@1.6.0 check --sbom image.cdx.json   # Trivy, Syft, cdxgen, GitHub
 ```
 
 - `--json` prints the whole report for scripts.
@@ -54,7 +61,7 @@ critical vulnerability, without blocking on ones that were already there.
 ## The MCP server
 
 ```sh
-npx --yes @shieldaai/security-watch@1.5.0 mcp /path/to/project
+npx --yes @shieldaai/security-watch@1.6.0 mcp /path/to/project
 ```
 
 It speaks MCP over stdio (protocol versions 2024-11-05 to 2025-11-25). The project is the
@@ -63,15 +70,15 @@ home folder (where some hosts start servers), the server asks the client for its
 the first project folder it names. Every tool's `path` must stay inside the project; links that
 lead out are refused.
 
-| Tool                            | What it does                                                                                                                                                                                                                          | Network  | Writes |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------ |
-| `check_project_vulnerabilities` | Every known vulnerability and malicious package in the installed versions, most urgent first, with the fixed version and the file, or the packages of an `sbom` file inside the project. `path`, `minSeverity`, `production`, `epss`. | OSV, KEV | no     |
-| `check_dependency_change`       | Compares dependency files at `base` (a git ref) with the working tree: what the change brings in, what it fixes, which packages were added, removed or changed.                                                                       | OSV, KEV | no     |
-| `check_package`                 | Up to 50 `packages` (`ecosystem`, `name`, optional `version`) before you add or upgrade them; flags OSV malicious-package records.                                                                                                    | OSV, KEV | no     |
-| `check_advisory`                | Looks up a CVE, GHSA, PYSEC, RUSTSEC, GO or MAL identifier, follows its aliases to the records that name packages, and says whether the project is affected, has the package at a safe version, or does not use it.                   | OSV, KEV | no     |
-| `list_dependencies`             | Files read, packages per ecosystem, packages without an exact version, files that could not be read; `includePackages` lists them all.                                                                                                | none     | no     |
-| `write_sbom`                    | A CycloneDX 1.6 SBOM at `output` inside the project, with optional name, owner, environment, note and exposure. Replaces an existing file only with `overwrite: true` and only if it is an SBOM; never writes into hidden folders.    | none     | yes    |
-| `list_watch_findings`           | Open findings of your running monitor: priority, system, owner, fix. Listed only when `SECURITY_WATCH_CONFIG` names its configuration. Reads its database, changes nothing.                                                           | none     | no     |
+| Tool                            | What it does                                                                                                                                                                                                                                             | Network  | Writes |
+| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------ |
+| `check_project_vulnerabilities` | Every known vulnerability and malicious package in the installed versions, most urgent first, with the fixed version and the file, or the packages of an `sbom` file inside the project. `path`, `minSeverity`, `production`, `epss`, `securitycontext`. | OSV, KEV | no     |
+| `check_dependency_change`       | Compares dependency files at `base` (a git ref) with the working tree: what the change brings in, what it fixes, which packages were added, removed or changed. `securitycontext`.                                                                       | OSV, KEV | no     |
+| `check_package`                 | Up to 50 `packages` (`ecosystem`, `name`, optional `version`) before you add or upgrade them; flags OSV malicious-package records. `epss`, `securitycontext`.                                                                                            | OSV, KEV | no     |
+| `check_advisory`                | Looks up a CVE, GHSA, PYSEC, RUSTSEC, GO or MAL identifier, follows its aliases to the records that name packages, and says whether the project is affected, has the package at a safe version, or does not use it. `securitycontext`.                   | OSV, KEV | no     |
+| `list_dependencies`             | Files read, packages per ecosystem, packages without an exact version, files that could not be read; `includePackages` lists them all.                                                                                                                   | none     | no     |
+| `write_sbom`                    | A CycloneDX 1.6 SBOM at `output` inside the project, with optional name, owner, environment, note and exposure. Replaces an existing file only with `overwrite: true` and only if it is an SBOM; never writes into hidden folders.                       | none     | yes    |
+| `list_watch_findings`           | Open findings of your running monitor: priority, system, owner, fix. Listed only when `SECURITY_WATCH_CONFIG` names its configuration. Reads its database, changes nothing.                                                                              | none     | no     |
 
 Results are plain text written for the agent to read and quote. Findings from one session share a
 15-minute cache of the KEV catalog and OSV records, so repeated checks are fast; package queries
@@ -93,7 +100,7 @@ dependency files, when a CVE is in the news) and how to fix findings without hid
   "mcpServers": {
     "security-watch": {
       "command": "npx",
-      "args": ["--yes", "@shieldaai/security-watch@1.5.0", "mcp", "/path/to/project"]
+      "args": ["--yes", "@shieldaai/security-watch@1.6.0", "mcp", "/path/to/project"]
     }
   }
 }
@@ -112,7 +119,7 @@ Or the container image (with signed build provenance), with the project mounted 
         "--rm",
         "-v",
         "/path/to/project:/project:ro",
-        "ghcr.io/shieldaai/security-watch:1.5.0",
+        "ghcr.io/shieldaai/security-watch:1.6.0",
         "mcp",
         "/project"
       ]

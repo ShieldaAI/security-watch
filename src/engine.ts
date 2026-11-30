@@ -4,6 +4,13 @@ import { cvssV4BaseScore } from './cvss4.js';
 import { assess, decide } from './assessment.js';
 import { collectSources } from './sources.js';
 import { attachEpss, findingCves, readEpssCache, refreshEpss } from './epss.js';
+import {
+  attachExploitSignals,
+  knownExploitedEvidence,
+  readFeedState,
+  readSecurityContextCache,
+  refreshSecurityContext,
+} from './securitycontext.js';
 import { evidenceContent } from './shield-inputs.js';
 import {
   attachMitigations,
@@ -250,6 +257,10 @@ export async function runScan(options: {
   // its revision and review: a score that changes daily must not re-send, reopen or re-analyse.
   let epssCache = config.sources.epss ? readEpssCache(store.getMeta('epss:cache')) : {};
   let epssEvidence = new Map(remediationEvidence.map((item) => [item.id, item]));
+  // SecurityContext's exploit signals are shown like EPSS; its VulnCheck listings are evidence.
+  let contextCache = config.sources.securitycontext
+    ? readSecurityContextCache(store.getMeta('securitycontext:cache'))
+    : {};
   // Runtime mitigation status is read from the operator's export files and, like EPSS, is shown only.
   const mitigationProblems: { source: string; message: string }[] = [];
   const mitigationIndexes: MitigationIndex[] = [];
@@ -282,11 +293,19 @@ export async function runScan(options: {
       });
     }
   const persist = (assessment: Assessment) => {
+    const cves = findingCves(assessment, epssEvidence);
     assessment = attachMitigations(
-      attachEpss(
-        attachLocation(attachRemediation(assessment, inventory, remediationEvidence, config, now), inventory),
-        epssCache,
-        findingCves(assessment, epssEvidence),
+      attachExploitSignals(
+        attachEpss(
+          attachLocation(
+            attachRemediation(assessment, inventory, remediationEvidence, config, now),
+            inventory,
+          ),
+          epssCache,
+          cves,
+        ),
+        contextCache,
+        cves,
       ),
       mitigationIndexes,
       epssEvidence,
@@ -313,7 +332,7 @@ export async function runScan(options: {
   // where the package is still watched.
   const retire = (previous: Assessment) => {
     // A retired finding is not looked up any more; an ageing score or shield status would only mislead.
-    const { epss: _epss, mitigations: _mitigations, ...assessment } = previous;
+    const { epss: _epss, exploit_signals: _signals, mitigations: _mitigations, ...assessment } = previous;
     const kept = previous.component_id
       ? foldedInto(previousInventory, inventory, previous.system_id, previous.component_id)
       : undefined;
@@ -457,18 +476,57 @@ export async function runScan(options: {
       );
   checkCancellation(signal);
   store.saveEvidence(result.evidence, result.checkpoints);
-  const evidence = store.evidence();
+  let evidence = store.evidence();
+  let evidenceById = new Map(evidence.map((e) => [e.id, e]));
+  let findings = assess(inventory, evidence, config, now, now, knownEvents, knownFindings);
+  const contextNotices: string[] = [];
+  if (config.sources.securitycontext && !options.fixture) {
+    const refreshed = await refreshSecurityContext(
+      findings
+        .filter((finding) => finding.category !== 'health')
+        .flatMap((finding) => findingCves(finding, evidenceById)),
+      contextCache,
+      readFeedState(store.getMeta('securitycontext:feed')),
+      http,
+      now,
+    );
+    checkCancellation(signal);
+    contextCache = refreshed.cache;
+    store.setMeta('securitycontext:cache', JSON.stringify(contextCache));
+    store.setMeta('securitycontext:feed', JSON.stringify(refreshed.feed));
+    // Shown signals and a second known-exploited list: a failed lookup is a notice, not degraded
+    // monitoring. CISA's catalog (sources.kev) is the one a scan depends on.
+    const problems = [
+      ...(refreshed.failed ? ['CVE lookups stopped (rate limit or outage)'] : []),
+      ...(refreshed.skipped ? [`${refreshed.skipped} CVE lookup(s) failed and are tried again later`] : []),
+      ...(refreshed.feedFailed ? ['change feed unavailable'] : []),
+    ];
+    if (problems.length)
+      contextNotices.push(
+        `SecurityContext could not be read completely (${problems.join('; ')}); findings keep what the last successful lookup found${refreshed.pending ? `, and ${refreshed.pending} CVE(s) wait for the next scan` : ''}.`,
+      );
+    else if (refreshed.pending)
+      contextNotices.push(
+        `SecurityContext: ${refreshed.pending} CVE(s) wait for a lookup in a later scan (at most 30 a scan).`,
+      );
+    // A VulnCheck listing found now marks the finding exploited in this scan, not the next.
+    const listed = knownExploitedEvidence(contextCache, evidence, now);
+    if (listed.length) {
+      store.saveEvidence(listed, {});
+      evidence = store.evidence();
+      evidenceById = new Map(evidence.map((e) => [e.id, e]));
+      findings = assess(inventory, evidence, config, now, now, knownEvents, knownFindings);
+    }
+  }
   remediationEvidence = evidence;
-  const evidenceById = new Map(evidence.map((e) => [e.id, e]));
   epssEvidence = evidenceById;
-  const findings = assess(inventory, evidence, config, now, now, knownEvents, knownFindings);
   const bases = new Map(findings.map((a) => [a.id, basis(a, evidenceById)]));
   const errors = [
     ...result.errors,
     ...(inventory.import_warnings ?? []).map((message) => ({ source: 'inventory:sbom', message })),
   ];
   errors.push(...mitigationProblems);
-  const notices: string[] = [...(inventory.name_notices ?? [])];
+  const notices: string[] = [...(inventory.name_notices ?? []), ...contextNotices];
   if (!options.fixture && !options.dryRun && missingCredentials(config).length)
     errors.push({
       source: 'credentials',
@@ -593,10 +651,11 @@ export async function runScan(options: {
         errors.push({ source: 'models', message: code });
     }
     // After analysis, so a model never receives it and a new score never asks for a new one.
-    enriched = attachEpss(
-      attachRemediation(enriched, inventory, evidence, config, now),
-      epssCache,
-      findingCves(enriched, evidenceById),
+    const cves = findingCves(enriched, evidenceById);
+    enriched = attachExploitSignals(
+      attachEpss(attachRemediation(enriched, inventory, evidence, config, now), epssCache, cves),
+      contextCache,
+      cves,
     );
     analyzed.push(enriched);
     persist(enriched);

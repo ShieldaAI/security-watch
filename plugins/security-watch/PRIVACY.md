@@ -18,6 +18,8 @@ record of what it checked.
   - **CISA's Known Exploited Vulnerabilities catalog**, a public file downloaded from
     `raw.githubusercontent.com`. Nothing about your project is sent.
   - **FIRST** (`api.first.org`), only when the agent asks for EPSS scores: CVE IDs.
+  - **SecurityContext** (`api.securitycontext.com`), only when the agent asks for it
+    (`securitycontext: true`): CVE IDs, at most 30 per call.
   - Every request carries what any HTTPS request carries (your IP address, a user agent).
   - File contents, file paths, system names, owners, notes and your monitor's findings are never
     sent.

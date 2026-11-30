@@ -59,6 +59,7 @@ test('source defaults use cve.now and The Hacker News with legacy sources as exp
       feeds: [],
       vendor_feeds: [],
       epss: false,
+      securitycontext: false,
     });
   }
   const migrated = parseConfig({ version: 1, sources: { osv: true, github: true, kev: true } });

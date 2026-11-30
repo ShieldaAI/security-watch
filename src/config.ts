@@ -131,6 +131,7 @@ export const configSchema = z
           .refine((values) => new Set(values).size === values.length, 'Duplicate vendor feed')
           .default([]),
         epss: z.boolean().default(false),
+        securitycontext: z.boolean().default(false),
       })
       .strict()
       .default({
@@ -144,6 +145,7 @@ export const configSchema = z
         feeds: [],
         vendor_feeds: [],
         epss: false,
+        securitycontext: false,
       }),
     models: z
       .object({

@@ -34,10 +34,10 @@ Exit code 1 means an installed version is affected at or above `--fail-on` (high
 `check` answers once. The monitor keeps your list, reads new advisories and news on a schedule (every 30 minutes in the starter setup), and alerts when something matches. In the project folder:
 
 ```sh
-npx @shieldaai/security-watch@1.5.0 init --project . --yes
-npx @shieldaai/security-watch@1.5.0 doctor
-npx @shieldaai/security-watch@1.5.0 scan --dry-run
-npx @shieldaai/security-watch@1.5.0 start
+npx @shieldaai/security-watch@1.6.0 init --project . --yes
+npx @shieldaai/security-watch@1.6.0 doctor
+npx @shieldaai/security-watch@1.6.0 scan --dry-run
+npx @shieldaai/security-watch@1.6.0 start
 ```
 
 - `init` reads the project's dependency files, writes them as an SBOM in `sboms/`, and creates `security-watch.yaml`, `systems.yaml` and `.env.example` in the current folder (use `--directory ./watch` to put them elsewhere). It turns on OSV (for the packages), CISA KEV and EPSS besides cve.now and The Hacker News. Nothing is installed or run, and nothing is sent.
@@ -109,7 +109,7 @@ What Security Watch has that you may want:
 - It watches things that are not in a lockfile: products, SaaS and infrastructure you list by name and version.
 - It reads security news, not only advisory records.
 - Each alert repeats your owner and note for the affected system and library, so it says where to look.
-- `check` marks CISA known-exploited entries.
+- `check` marks CISA known-exploited entries, and with `--securitycontext` also VulnCheck's.
 - An [MCP server and plugin](docs/agents.md) give coding agents the same checks.
 - No account, no hosted service, no separate database server.
 
@@ -117,14 +117,14 @@ What it does not have: fix pull requests, a web interface, portfolio views or a 
 
 ## Run in Docker
 
-Each release is published as `ghcr.io/shieldaai/security-watch:1.5.0` for linux/amd64 and linux/arm64, with an SBOM, build provenance and a Sigstore-signed attestation. The repository includes a `compose.yaml`. [Run with Docker](docs/docker.md) has the commands, including how to verify the image.
+Each release is published as `ghcr.io/shieldaai/security-watch:1.6.0` for linux/amd64 and linux/arm64, with an SBOM, build provenance and a Sigstore-signed attestation. The repository includes a `compose.yaml`. [Run with Docker](docs/docker.md) has the commands, including how to verify the image.
 
 ## Send SBOMs from CI
 
 Dependencies change with every merge, so let your pipeline send a fresh SBOM to the monitor's receiver. With GitHub Actions:
 
 ```yaml
-- uses: ShieldaAI/security-watch@v1.5.0
+- uses: ShieldaAI/security-watch@v1.6.0
   with:
     system-id: my-app
     owner: Dana, platform team
@@ -132,7 +132,7 @@ Dependencies change with every merge, so let your pipeline send a fresh SBOM to 
     upload-token: ${{ secrets.SECURITY_WATCH_INTAKE_TOKEN }}
 ```
 
-In any other pipeline with Node.js 24: `npx --yes @shieldaai/security-watch@1.5.0 sbom --system-id my-app --upload https://watch.example.com:8787`. SBOMs from Trivy, Syft, cdxgen or GitHub's dependency graph are accepted as they are. See [watch a project from its dependency files](docs/sbom.md) for the receiver setup, GitLab CI and tokens.
+In any other pipeline with Node.js 24: `npx --yes @shieldaai/security-watch@1.6.0 sbom --system-id my-app --upload https://watch.example.com:8787`. SBOMs from Trivy, Syft, cdxgen or GitHub's dependency graph are accepted as they are. See [watch a project from its dependency files](docs/sbom.md) for the receiver setup, GitLab CI and tokens.
 
 ## AI analysis (optional)
 
@@ -143,7 +143,7 @@ Without AI, library matching is deterministic and product or news matches stay "
 What leaves your machine:
 
 - cve.now receives npm package names and exact versions. OSV, when on, receives package ecosystems, names and versions. `check` and the MCP server send the same to OSV and nothing to cve.now.
-- FIRST receives CVE identifiers when EPSS is on.
+- FIRST receives CVE identifiers when EPSS is on, and SecurityContext (api.securitycontext.com) when `sources.securitycontext` is on.
 - The CISA KEV catalog and the news feeds are downloaded with ordinary requests.
 - Nothing else, unless you configure a model provider, Slack, email or a heartbeat. A model receives matched package and product names and versions plus selected evidence; Slack and email receive the alerts.
 

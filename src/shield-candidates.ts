@@ -3,6 +3,7 @@ import type {
   Assessment,
   Component,
   EpssScore,
+  ExploitSignals,
   Evidence,
   FindingLocation,
   FixCommit,
@@ -49,6 +50,8 @@ export interface ShieldCandidate {
   /** Published exploit code reported by a source (`exploit-db`, `github-poc`, ...) or by news (`news`). */
   public_exploit: string[];
   epss?: EpssScore;
+  /** SecurityContext's exploit signals (public exploits, nuclei template, VulnCheck listing), when looked up. */
+  exploit_signals?: ExploitSignals;
   /** Left out with `omitLocation`: a system ID is often its name. */
   system_id?: string;
   location?: FindingLocation;
@@ -340,6 +343,7 @@ function candidate(
     exploitation_reported: Boolean(finding.news_signals?.exploitation),
     public_exploit: [...exploitSources].sort(),
     ...(finding.epss ? { epss: finding.epss } : {}),
+    ...(finding.exploit_signals ? { exploit_signals: finding.exploit_signals } : {}),
     // A system ID is often its name (an SBOM file name, a Shirudo image ID).
     ...(omit ? {} : { system_id: finding.system_id }),
     ...(location && !omit ? { location } : {}),

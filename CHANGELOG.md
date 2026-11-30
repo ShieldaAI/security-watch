@@ -2,6 +2,22 @@
 
 Versions follow [semantic versioning](https://semver.org/). What counts as a compatible change is defined in the [compatibility policy](docs/compatibility.md).
 
+## 1.6.0
+
+An optional source for what is known about exploiting a finding's CVE, in the monitor, `check` and the MCP tools. Off by default; nothing changes for existing configurations, and the database schema stays at 8. To be published under the default `latest` tag; the GitHub Action is used as `uses: ShieldaAI/security-watch@v1.6.0`, the image is `ghcr.io/shieldaai/security-watch:1.6.0`.
+
+### Added
+
+- **SecurityContext** (`sources.securitycontext: true`), ProjectDiscovery's free open-source exposure dataset, looked up for the CVEs of current findings. Only CVE identifiers are sent, to `api.securitycontext.com`; never package names or versions.
+  - **VulnCheck's known exploited list** becomes known-exploited evidence like a CISA KEV entry: the finding is marked exploited, its priority rises to at least `high`, and the exploited override sends it once. A CVE that two lookups in a row find off the list withdraws the evidence (a new revision, sent again if the policy still alerts on the finding). VulnCheck lists several times more CVEs than CISA, so expect more findings marked exploited.
+  - **Exploit signals** are shown in alerts, digests, `explain`, `findings`, `shield-candidates` and the scan report (`exploit_signals`), like EPSS: public exploits and the date of the first, a nuclei template, an initial-access exploit, HackerOne reports. They change no decision and never re-send an alert.
+  - `check --securitycontext` does the same for a one-off check: VulnCheck listings mark findings exploited (`exploited_by` names the list; `--fail-on` counts them) and `exploit_signals` are added, for at most 30 CVEs a check. The MCP check tools take `securitycontext: true` for the same.
+  - Each scan reads the change feed once (`304` when unchanged) to look up again the CVEs it lists, then looks up new CVEs and those last read over a week ago, at most 30 a scan within the anonymous rate limit. A CVE whose lookup fails is tried again after a growing pause while the others go on; a failure is a notice, not degraded monitoring. See [configuration](docs/configuration.md#securitycontext).
+
+### Changed
+
+- A known-exploited record its source withdraws no longer marks a finding exploited. CISA's catalog never withdraws entries; the SecurityContext source does when VulnCheck removes one.
+
 ## 1.5.0
 
 A new installation works on its first run: cve.now no longer fails every poll, `init` turns on more than one advisory source, alerts can go to the console, and `doctor` and `scan --dry-run` print readable text. Existing configurations and inventories work unchanged; the database is upgraded to schema 8 on the first `scan` or `start` (an older version cannot open it afterwards, so take a `backup` first if you may go back). To be published under the default `latest` tag; the GitHub Action is used as `uses: ShieldaAI/security-watch@v1.5.0`, the image is `ghcr.io/shieldaai/security-watch:1.5.0`.
