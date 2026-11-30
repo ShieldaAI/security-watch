@@ -19,6 +19,7 @@ import { z } from 'zod';
 import { loadConfig, parseConfig, missingCredentials } from './config.js';
 import { formatScanReport } from './scan-text.js';
 import { keepComponentIds, loadInventory } from './inventory.js';
+import { firstScanMinutes } from './cve-now.js';
 import {
   checkAdvisory,
   checkChange,
@@ -84,14 +85,25 @@ const pilotCommands = new Set([
   'pilot-response-template',
 ]);
 /**
- * The first scan of a new database reads a day of recent advisories at a polite pace.
- * Say so on the error stream, so a silent terminal is not mistaken for a hang.
+ * The first scan of a new database looks up the inventory's npm packages and reads the last day of
+ * advisories that name the inventory, at a polite pace. Say how long that takes on the error
+ * stream, so a silent terminal is not mistaken for a hang.
  */
-function firstScanNotice(config: Config, store: Store, offline: boolean): void {
+function firstScanNotice(config: Config, store: Store, offline: boolean, inventory?: Inventory): void {
   if (offline || !config.sources.cve_now || store.checkpoints().cve_now !== undefined) return;
+  let minutes: number | undefined;
+  try {
+    minutes = firstScanMinutes(inventory ?? loadInventory(config.inventory));
+  } catch {
+    // The scan itself reports an inventory it cannot read.
+  }
   console.error(
-    'First scan: reading the last day of new advisories from cve.now, about one request a second. ' +
-      'This usually takes a few minutes; later scans read only what changed and take less. ' +
+    'First scan: looking up your packages and reading the last day of advisories that name them ' +
+      'from cve.now, under two requests a second. ' +
+      (minutes === undefined
+        ? 'This usually takes a few minutes'
+        : `For this inventory that takes up to about ${minutes} minute${minutes === 1 ? '' : 's'}`) +
+      '; later scans read only what changed. ' +
       'A dry run saves nothing, so the next scan starts from the beginning again.',
   );
 }
@@ -1768,7 +1780,7 @@ async function main(): Promise<void> {
         delivery.failed += result.failed;
         delivery.unknown += result.unknown;
       };
-      firstScanNotice(config, store, Boolean(values.fixture));
+      firstScanNotice(config, store, Boolean(values.fixture), inventory);
       const report = await runScan({
         config,
         inventory,

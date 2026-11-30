@@ -67,7 +67,14 @@ const cveNow = (listing, detail) => async (url) => {
   return detail(decodeURIComponent(pathname.split('/').pop()));
 };
 const lodashFinding = (store) => store.findings().find((finding) => finding.category !== 'health');
-const first = [{ id: 'CVE-2026-50001', publishedAt: iso(NOW - 2 * HOUR), firstSeenAt: iso(NOW - 2 * HOUR) }];
+const first = [
+  {
+    id: 'CVE-2026-50001',
+    title: 'lodash prototype pollution',
+    publishedAt: iso(NOW - 2 * HOUR),
+    firstSeenAt: iso(NOW - 2 * HOUR),
+  },
+];
 
 test('an exclusion holds when cve.now is incomplete only because of an unrelated new record', async () => {
   const store = new Store(':memory:');

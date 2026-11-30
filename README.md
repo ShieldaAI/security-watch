@@ -46,7 +46,7 @@ npx @shieldaai/security-watch@1.6.0 start
 - `scan --dry-run` runs one scan and prints the alerts it would send, without storing or sending anything (`--json` for the full report).
 - `start` keeps running in the foreground. Run it under your service manager, or [in Docker](docs/docker.md).
 
-The first scan reads the last day of cve.now records plus OSV and KEV for your packages; it usually takes a few minutes. Later scans read only what changed since the previous one.
+The first scan reads the last day of cve.now records that name your packages or products, plus OSV and KEV for your packages; for a small project it takes two or three minutes, and the scan says how long to expect. Later scans read only what changed since the previous one.
 
 cve.now is read anonymously by default. Without a key, Security Watch reads what changed there in the last 7 days, which is all a monitor polling every 15 to 30 minutes needs. If you have a key, set the `CVE_NOW_API_KEY` environment variable (or name another variable in `sources.cve_now_api_key_env`); it is sent as a bearer token to cve.now only. cve.now says keys are "coming soon".
 

@@ -135,8 +135,9 @@ test('a backlog is worked through even when the service allows only so many requ
 });
 
 test('occasional failures in a large first scan do not hold the checkpoint', async () => {
-  // A new installation reads a day of records; every hundredth request fails once.
-  const listing = backlog(600, 0.95);
+  // A new installation reads a day of records that name its packages; every hundredth request fails
+  // once.
+  const listing = backlog(600, 0.95).map((row) => ({ ...row, title: 'Alpha flaw' }));
   const failed = new Set();
   const world = {
     listing: () => listing,

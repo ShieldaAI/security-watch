@@ -57,7 +57,7 @@ npm install --global ./shieldaai-security-watch-1.6.0.tgz
    security-watch start --config ./watch/security-watch.yaml --credentials-file ./watch/.env
    ```
 
-   The first scan reads the last day of cve.now records plus OSV and KEV for your packages; it usually takes a few minutes. Later scans read only what changed since the previous one. With console alerts only, `--credentials-file` can be left out.
+   The first scan reads the last day of cve.now records that name your packages or products, plus OSV and KEV for your packages; for a small project it takes two or three minutes, and the scan says how long to expect. Later scans read only what changed since the previous one. With console alerts only, `--credentials-file` can be left out.
 
 cve.now is read anonymously unless the `CVE_NOW_API_KEY` environment variable is set (the variable name is configured with `sources.cve_now_api_key_env`). The key is sent as a bearer token to cve.now only. Without it, Security Watch reads what changed in the last 7 days, which is all a monitor polling every 15 to 30 minutes needs. cve.now says keys are "coming soon".
 

@@ -594,10 +594,12 @@ test('a cve.now record stamped ahead of the clock is collected with its earlier 
 
 test('the first cve.now scan of a new installation looks back one day', async () => {
   const listing = [
-    { id: 'CVE-2026-80001', publishedAt: iso(NOW - 2 * HOUR) },
-    { id: 'CVE-2026-80002', publishedAt: iso(NOW - 23 * HOUR) },
-    { id: 'CVE-2026-80003', publishedAt: iso(NOW - 26 * HOUR) },
-    { id: 'CVE-2026-80004', publishedAt: iso(NOW - 6 * DAY) },
+    { id: 'CVE-2026-80001', title: 'Alpha flaw', publishedAt: iso(NOW - 2 * HOUR) },
+    { id: 'CVE-2026-80002', title: 'Flaw', product: 'alpha', publishedAt: iso(NOW - 23 * HOUR) },
+    { id: 'CVE-2026-80003', title: 'Alpha flaw', publishedAt: iso(NOW - 26 * HOUR) },
+    { id: 'CVE-2026-80004', title: 'Alpha flaw', publishedAt: iso(NOW - 6 * DAY) },
+    // Within the day, but its row names nothing in the inventory: left for later polls.
+    { id: 'CVE-2026-80005', title: 'Router flaw', product: 'Acme router', publishedAt: iso(NOW - 3 * HOUR) },
   ];
   const state = { details: [] };
   const result = await collectSources(
@@ -611,5 +613,8 @@ test('the first cve.now scan of a new installation looks back one day', async ()
   assert.deepEqual(result.errors, []);
   // One day plus the usual hour of overlap; older records are left to exact package queries.
   assert.deepEqual(state.details.sort(), ['CVE-2026-80001', 'CVE-2026-80002']);
+  assert.deepEqual(JSON.parse(result.checkpoints['cve_now:skipped']), [
+    ['CVE-2026-80005', NOW - 3 * HOUR, 0],
+  ]);
   assert.equal(result.checkpoints.cve_now, iso(NOW));
 });
