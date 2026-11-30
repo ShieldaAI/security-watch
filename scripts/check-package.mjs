@@ -142,7 +142,7 @@ try {
   const fromProject = join(consumer, 'from-project');
   run([cli, 'init', '--yes', '--directory', fromProject, '--project', project], consumer);
   const projectDoctor = JSON.parse(
-    run([cli, 'doctor', '--config', join(fromProject, 'security-watch.yaml')], consumer),
+    run([cli, 'doctor', '--json', '--config', join(fromProject, 'security-watch.yaml')], consumer),
   );
   if (
     !projectDoctor.ok ||
@@ -172,7 +172,15 @@ try {
   });
   const doctor = JSON.parse(
     run(
-      [cli, 'doctor', '--config', join(configured, 'security-watch.yaml'), '--credentials-file', credentials],
+      [
+        cli,
+        'doctor',
+        '--json',
+        '--config',
+        join(configured, 'security-watch.yaml'),
+        '--credentials-file',
+        credentials,
+      ],
       consumer,
     ),
   );
@@ -191,6 +199,7 @@ try {
         cli,
         'scan',
         '--dry-run',
+        '--json',
         '--fixture',
         join(consumer, 'node_modules/@shieldaai/security-watch/examples/advisories.json'),
       ],
