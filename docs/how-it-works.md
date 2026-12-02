@@ -71,6 +71,39 @@ Models cannot run tools, change recipients, edit version ranges or establish tha
 
 The [changelog](../CHANGELOG.md) has the details, and the [compatibility policy](compatibility.md) says what stays stable.
 
+## Compared with other tools
+
+| Tool                         | What it does                                                                                                                                                                                                        |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm audit`, OSV-Scanner     | Check lockfiles (OSV-Scanner also SBOMs and container images) against an advisory database when you run them. `security-watch check` is the same kind of check.                                                     |
+| Dependabot alerts            | GitHub feature. Reads the dependency files of each repository hosted on GitHub, alerts on GitHub Advisory Database entries. Dependabot security updates can open pull requests with fixes.                          |
+| OWASP Dependency-Track       | Self-hosted SBOM platform with an API server, web interface and database. Analyzes a portfolio of SBOMs against several vulnerability sources, with policies and notifications (Slack, email, webhooks and others). |
+| Security Watch (the monitor) | One process and a SQLite file. Watches SBOMs and lockfiles, and also products you list by name and version, against advisories and security news. Alerts to the console, Slack or email.                            |
+
+What Security Watch has that you may want:
+
+- It watches things that are not in a lockfile: products, SaaS and infrastructure you list by name and version.
+- It reads security news, not only advisory records.
+- Each alert repeats your owner and note for the affected system and library, so it says where to look.
+- `check` marks CISA known-exploited entries, and with `--securitycontext` also VulnCheck's.
+- An [MCP server and plugin](agents.md) give coding agents the same checks.
+- No account, no hosted service, no separate database server.
+
+What it does not have: fix pull requests, a web interface, portfolio views or a policy editor. If you need those, use Dependabot or Dependency-Track; either can run alongside Security Watch.
+
+## What leaves your machine
+
+What leaves your machine:
+
+- cve.now receives npm package names and exact versions. OSV, when on, receives package ecosystems, names and versions. `check` and the MCP server send the same to OSV and nothing to cve.now.
+- FIRST receives CVE identifiers when EPSS is on, and SecurityContext (api.securitycontext.com) when `sources.securitycontext` is on.
+- The CISA KEV catalog and the news feeds are downloaded with ordinary requests.
+- Nothing else, unless you configure a model provider, Slack, email or a heartbeat. A model receives matched package and product names and versions plus selected evidence; Slack and email receive the alerts.
+
+Lockfiles, SBOMs, notes, owners and system names are not uploaded to advisory sources or models. There is no telemetry. Findings, evidence and history are stored in a local SQLite file; protect it, the configuration and `.env` as operational data.
+
+Security Watch has no independent security audit. An empty result does not prove that software is safe: missing versions, unsupported version ranges and products stay uncertain. Read the [security policy and coverage limits](../SECURITY.md) before relying on it.
+
 ## Limits
 
 This release has no automatic patching, shell execution from news, hosted dashboard, Slack action buttons, VEX import, operating-system package matching, distributed workers or independent security audit. CVSS v3.0/v3.1 vectors and supplied severity labels/scores are supported. OSV and GitHub also support [CVSS v4 base-vector scoring](cvss-v4-support.md), with explicit base projection and unsupported-vector diagnostics. Product backports, reachability and exploit prerequisites require human/vendor evidence. cve.now starts from recent entries, revisits tracked/news-cited CVEs and checks exact npm packages through its stack endpoint; this is not an exhaustive historical audit of every product. Existing configurations retain explicitly enabled legacy sources; set `osv`, `github` and `kev` to `false` to switch exclusively to cve.now and The Hacker News.

@@ -1,6 +1,6 @@
 # Set up the monitor
 
-This page covers the ways to set up a Security Watch monitor, from one project to systems described by hand. The [README](../README.md#keep-watching) has the shortest path. The [configuration reference](configuration.md) lists every setting.
+This page covers the ways to set up a Security Watch monitor, from one project to systems described by hand. The [README](../README.md#run-the-monitor) has the shortest path. The [configuration reference](configuration.md) lists every setting.
 
 - [Install](#install)
 - [Get started](#get-started)
