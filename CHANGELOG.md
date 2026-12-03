@@ -2,13 +2,16 @@
 
 Versions follow [semantic versioning](https://semver.org/). What counts as a compatible change is defined in the [compatibility policy](docs/compatibility.md).
 
-## Unreleased
+## 1.6.1
+
+A first scan (a new database, and every `scan --dry-run`) takes seconds instead of up to half an hour, and a single passing cve.now failure no longer makes it degraded. Nothing changes for existing configurations, and the database schema stays at 8. To be published under the default `latest` tag; the GitHub Action is used as `uses: ShieldaAI/security-watch@v1.6.1`, the image is `ghcr.io/shieldaai/security-watch:1.6.1`.
 
 ### Fixed
 
 - **A first scan took half an hour on a busy day.** A first scan (a new database, and every `scan --dry-run`, which saves nothing) reads cve.now's list of changes for the last day and then each new record, one request at a time. On 2026-11-30 that day listed about 1,600 new records, most of them after 14:00 UTC, so a dry run took 29 minutes and the daily canary ran out of time. A first scan now reads only the records whose listing row may concern the inventory: the row's title or product names a declared product or keyword, or every word of the name of one of its packages. Records for the inventory's npm packages still come from the package lookups whatever their row says. Checked against the live listing of 2026-11-30: projects of 84 to 363 packages read 12 to 55 records instead of 1,604. The records passed over are remembered (`cve_now:skipped`) and read by later scans, 100 per scan, oldest first, after everything else, so one whose row did not show that it concerns the inventory is still found within hours; one whose request fails is tried three times and then dropped without a report. Scans with a checkpoint read every new record, as before.
 - cve.now requests are paced at 100 a minute instead of about 55, under cve.now's documented limit of 120 entry reads a minute, so package lookups and detail reads take about half as long.
 - The first-scan notice says how long the scan is expected to take for this inventory (from the number of npm versions to look up) instead of "a few minutes".
+- **One failed cve.now request made a scan degraded.** A record request that gets no answer (a dropped connection, a timeout, a server error) is now sent once more at the end of the scan, for up to four records. On a first scan or a dry run, which has no checkpoint to fall back on, one such failure made the whole scan degraded (exit code 2): the scheduled canary of 2026-12-03 ended that way. A refusal (401, 403, 429) is not sent again, and nothing more is sent after a scan was cut short by repeated failures; a record that fails twice is reported and read on the next scan, as before.
 
 ## 1.6.0
 

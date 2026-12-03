@@ -196,6 +196,55 @@ test('a passed-over record that fails is retried a few times and never reported'
   assert.deepEqual(backlog[2], []);
 });
 
+test('a record whose request gets no answer is asked for once more before the scan reports it', async () => {
+  // The canary of 2026-12-03 ended degraded on a first scan because one request failed once.
+  const flaky = 'CVE-2026-300001';
+  const broken = 'CVE-2026-300002';
+  const gone = 'CVE-2026-300003';
+  const listing = [flaky, broken, gone].map((id, index) => ({
+    id,
+    title: `Alpha flaw ${index}`,
+    product: 'alpha',
+    publishedAt: iso(NOW - (3 - index) * HOUR),
+  }));
+  let flakyAnswers = 0;
+  const detail = (id) => {
+    if (id === flaky) return flakyAnswers++ === 0 ? { status: 503, headers: {}, body: '' } : undefined;
+    if (id === broken) return { status: 502, headers: {}, body: '' };
+    if (id === gone) return { status: 404, headers: {}, body: '' };
+    return undefined;
+  };
+  const state = {};
+  const result = await collectSources(inventory(), config, {}, service(state, listing, detail), NOW, []);
+  // The record that failed once is read on its second request; the one that always fails is asked
+  // for twice; the one the service does not have is not asked for again in this scan. Both are
+  // reported and asked for again on the next poll.
+  assert.deepEqual(state.details, [flaky, broken, gone, flaky, broken]);
+  assert.ok(result.evidence.some((item) => item.id === `cve_now:${flaky}`));
+  assert.equal(result.errors.length, 1);
+  assert.match(result.errors[0].message, /^2 advisory detail request\(s\) failed/);
+});
+
+test('a scan cut short by repeated failures sends nothing more', async () => {
+  const listing = Array.from({ length: 4 }, (_, index) => ({
+    id: `CVE-2026-30000${index}`,
+    title: `Alpha flaw ${index}`,
+    product: 'alpha',
+    publishedAt: iso(NOW - HOUR + index * 1_000),
+  }));
+  const state = {};
+  const result = await collectSources(
+    inventory(),
+    config,
+    {},
+    service(state, listing, () => ({ status: 503, headers: {}, body: '' })),
+    NOW,
+    [],
+  );
+  assert.equal(state.details.length, 4);
+  assert.equal(result.errors.length, 1);
+});
+
 test('a poll with a checkpoint reads every new record, as before', async () => {
   const state = {};
   const listing = day(5).map((row) => ({ ...row, publishedAt: iso(NOW - 10 * 60_000) }));

@@ -135,20 +135,22 @@ test('a backlog is worked through even when the service allows only so many requ
 });
 
 test('occasional failures in a large first scan do not hold the checkpoint', async () => {
-  // A new installation reads a day of records that name its packages; every hundredth request fails
-  // once.
+  // A new installation reads a day of records that name its packages; every hundredth request fails,
+  // and those records keep failing for the rest of the first poll.
   const listing = backlog(600, 0.95).map((row) => ({ ...row, title: 'Alpha flaw' }));
   const failed = new Set();
+  let firstPoll = true;
   const world = {
     listing: () => listing,
     detail: (id, count) => {
-      if (count % 100 !== 0 || failed.has(id)) return undefined;
-      failed.add(id);
-      return failing(503);
+      if (!firstPoll) return undefined;
+      if (count % 100 === 0) failed.add(id);
+      return failed.has(id) ? failing(503) : undefined;
     },
   };
   const first = {};
   const one = await collectSources(inventory(), sources, {}, service(first, world), NOW, []);
+  firstPoll = false;
   assert.equal(first.read.length, 594);
   assert.equal(one.checkpoints.cve_now, iso(NOW), 'the checkpoint is set on the first poll');
   assert.equal(JSON.parse(one.checkpoints['cve_now:owed']).length, 6);
@@ -264,7 +266,8 @@ test('a failed request for a record kept for a keyword does not touch the packag
     NOW,
     previous,
   );
-  assert.deepEqual([...state.details].sort(), ['CVE-2026-73001', 'CVE-2026-73002']);
+  // The failing one is asked for twice: a request that got no answer is sent once more.
+  assert.deepEqual([...state.details].sort(), ['CVE-2026-73001', 'CVE-2026-73002', 'CVE-2026-73002']);
   assert.match(result.errors[0].message, /1 advisory detail request\(s\) failed/);
   assert.equal(result.coverage[0].status, 'partial');
   // The package record was read; what failed is a record about a product.

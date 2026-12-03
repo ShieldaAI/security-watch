@@ -677,20 +677,24 @@ test('doctor reads each export, names unmapped system keys and missing files', (
 test('the vex command: mitigation note only when fresh, private new file, system and author checks', async (t) => {
   const dir = temp();
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  writeFileSync(join(dir, 'systems.yaml'), JSON.stringify(inventory));
+  // The command judges freshness by the real clock, so the scan, the export and the inventory use it
+  // too (an inventory older than inventory_stale_days makes every finding unknown); the advisories
+  // are dated at the fixed test time, which must not be in the scan's future.
+  const real = Math.max(Date.now(), now + 3_600_000);
+  const current = {
+    systems: inventory.systems.map((system) => ({ ...system, updated_at: new Date(real).toISOString() })),
+  };
+  writeFileSync(join(dir, 'systems.yaml'), JSON.stringify(current));
   writeFileSync(
     join(dir, 'security-watch.yaml'),
     'version: 1\ninventory: ./systems.yaml\ndatabase: ./data/watch.db\nsources:\n  cve_now: false\n  hacker_news: false\n  osv: true\nmitigations:\n  - format: shirudo\n    file: ./shirudo.jsonl\n',
   );
   mkdirSync(join(dir, 'data'), { mode: 0o700 });
-  // The command judges freshness by the real clock, so the scan and the export use it too; the
-  // advisories are dated at the fixed test time, which must not be in the scan's future.
-  const real = Math.max(Date.now(), now + 3_600_000);
   const exportFile = writeFile(dir, 'shirudo.jsonl', [shirudo()], real - 60_000);
   const store = new Store(join(dir, 'data', 'watch.db'));
   await runScan({
     config: osvConfig({ mitigations: [{ format: 'shirudo', file: exportFile }] }),
-    inventory,
+    inventory: current,
     store,
     http: osvApi(),
     now: real,
