@@ -50,7 +50,7 @@
     "pack:plugins": "node scripts/pack-plugins.mjs"
   },
   "dependencies": {
-    "@renovatebot/pep440": "6.0.0",
+    "@renovatebot/pep440": "6.0.1",
     "fast-xml-parser": "5.12.1",
     "ipaddr.js": "2.5.0",
     "nodemailer": "10.6.1",
