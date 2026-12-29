@@ -12,6 +12,9 @@ A first scan (a new database, and every `scan --dry-run`) takes seconds instead 
 - cve.now requests are paced at 100 a minute instead of about 55, under cve.now's documented limit of 120 entry reads a minute, so package lookups and detail reads take about half as long.
 - The first-scan notice says how long the scan is expected to take for this inventory (from the number of npm versions to look up) instead of "a few minutes".
 - **One failed cve.now request made a scan degraded.** A record request that gets no answer (a dropped connection, a timeout, a server error) is now sent once more at the end of the scan, for up to four records. On a first scan or a dry run, which has no checkpoint to fall back on, one such failure made the whole scan degraded (exit code 2): the scheduled canary of 2026-12-03 ended that way. A refusal (401, 403, 429) is not sent again, and nothing more is sent after a scan was cut short by repeated failures; a record that fails twice is reported and read on the next scan, as before.
+- `nodemailer` is updated to 10.6.11, which fixes several address-parsing and content-handling advisories. Security Watch sends only to the addresses in its configuration. Two advisories fixed in version 11 concern service presets and transport URLs, which it does not use.
+- `semver` is updated to 7.8.6 for [GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6), slow parsing of a crafted version range. Security Watch was not exposed: it checks every part of an advisory's range before `semver` parses it.
+- The release's package check installs from a registry, as users do. npm ignores a package's locked dependency list when it installs from a file, so the check failed as soon as a sub-dependency had a newer release.
 
 ## 1.6.0
 
