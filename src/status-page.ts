@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import {
   chmodSync,
+  chownSync,
   closeSync,
   mkdirSync,
   openSync,
@@ -159,7 +160,9 @@ export function renderStatusPage(store: Store, config: Config, now = Date.now())
   const lastScan = JSON.parse(store.getMeta('last_scan') ?? 'null') as {
     at?: string;
     errors?: { source?: string; message?: string }[];
+    notices?: string[];
   } | null;
+  const notices = lastScan?.notices ?? [];
   const inventory = JSON.parse(store.getMeta('inventory:baseline') ?? 'null') as Inventory | null;
   const coverage = refreshCoverage(
     JSON.parse(store.getMeta('source:coverage') ?? '[]') as CoverageReceipt[],
@@ -237,15 +240,18 @@ export function renderStatusPage(store: Store, config: Config, now = Date.now())
 <body><main><h1>Security Watch</h1>
 <p class="soft">Last scan ${time(lastScan?.at)}. Page written ${time(timestamp(now))}. The next scan is due by ${time(due)}.</p>
 <div class="state bad" id="stopped" data-due="${due}" role="alert" hidden><p>The monitor may have stopped.</p><p>No scan has updated this page since it was due. What follows is old.</p></div>
+<noscript><p>This browser runs no scripts: compare the due time above with the time now. After it, the monitor may have stopped.</p></noscript>
 ${
   issues.length
     ? `<div class="state warn"><p>Monitoring is incomplete, so a short list is not a clean result.</p><ul>${issues
         .slice(0, 20)
         .map((issue) => `<li>${text(issue, 400)}</li>`)
         .join('')}</ul></div>`
-    : `<div class="state ok"><p>The last scan was complete.</p><p>${
-        urgent.length ? 'What it found is below.' : 'Nothing it found needs action now.'
-      }</p></div>`
+    : notices.length
+      ? '<div class="state warn"><p>The last scan was complete, with the notes below.</p></div>'
+      : `<div class="state ok"><p>The last scan was complete.</p><p>${
+          urgent.length ? 'What it found is below.' : 'Nothing it found needs action now.'
+        }</p></div>`
 }
 ${undelivered.length ? `<div class="state bad"><p>Alerts that did not arrive: ${undelivered.join(', ')}.</p><p>See <code>security-watch deliveries</code>.</p></div>` : ''}
 <h2>Act on now (${urgent.length})</h2>
@@ -258,6 +264,14 @@ ${
     : ''
 }
 ${aside.length ? `<p class="soft">Not listed: ${aside.join(', ')}.</p>` : ''}
+${
+  notices.length
+    ? `<h2>Notes from the last scan (${notices.length})</h2>\n<ul>${notices
+        .slice(0, 50)
+        .map((notice) => `<li>${text(notice, 500)}</li>`)
+        .join('')}</ul>`
+    : ''
+}
 <h2>Watched systems (${inventory?.systems.length ?? 0})</h2>
 ${
   inventory?.systems.length
@@ -311,18 +325,28 @@ export function writeStatusPage(path: string, page: string): void {
   mkdirSync(dirname(path), { recursive: true });
   let target = path;
   let mode = 0o600;
+  let owner: { uid: number; gid: number } | undefined;
   try {
     target = realpathSync(path);
     const stat = statSync(target);
     if (!stat.isFile()) throw new Error(`${path} is not a file.`);
     if (!ownPage(target)) throw new Error(`${path} exists and is not a status page; name another file.`);
     mode = stat.mode & 0o777;
+    owner = stat;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
   }
   const temporary = join(dirname(target), `.status-${randomBytes(8).toString('hex')}.tmp`);
   try {
     writeFileSync(temporary, page, { flag: 'wx', mode: 0o600 });
+    if (owner && statSync(temporary).gid !== owner.gid)
+      try {
+        // A web server may have been given access by group.
+        chownSync(temporary, statSync(temporary).uid, owner.gid);
+      } catch {
+        // Not one of this user's groups: the bits meant for it must not go to another group.
+        mode &= 0o707;
+      }
     chmodSync(temporary, mode);
     renameSync(temporary, target);
   } catch (error) {

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { readAgentTools, runnerPackage } from '../dist/agent-tools.js';
+import { readAgentTools, runnerPackages } from '../dist/agent-tools.js';
 import { parseJsonc, parseToml, shellCommands } from '../dist/config-text.js';
 import { agentHome, skill } from './helpers/agent-home.mjs';
 
@@ -65,7 +65,10 @@ test('skills, commands, sub-agents, plugins, servers, settings and extensions ar
     { ecosystem: 'npm', name: '@acme/server', version: '1.2.3' },
   ]);
   assert.deepEqual(find(reading, 'three').packages, [{ ecosystem: 'PyPI', name: 'tool', version: '2.0.0' }]);
-  assert.deepEqual(Object.keys(find(reading, 'two').runs), ['connects to mcp.example.com']);
+  assert.deepEqual(Object.keys(find(reading, 'two').runs), [
+    'connects to mcp.example.com',
+    'other settings (type)',
+  ]);
   const settings = find(reading, 'settings.json');
   assert.deepEqual(Object.keys(settings.runs), [
     'hook PreToolUse: node (1 argument)',
@@ -248,16 +251,19 @@ test('an installed Claude Code plugin is identified without its version', (t) =>
   assert.equal(two.version, '2.0.0');
 });
 
-test('an extension the editor no longer lists is left out', (t) => {
+test('an extension the editor is about to delete is left out', (t) => {
   const manifest = (version) => ({ name: 'e', publisher: 'p', version });
   const { home } = agentHome(t, {
     '.cursor/extensions/p.e-1/package.json': manifest('1.0.0'),
     '.cursor/extensions/p.e-2/package.json': manifest('2.0.0'),
     '.cursor/extensions/extensions.json': [{ relativeLocation: 'p.e-2' }],
+    '.cursor/extensions/.obsolete': { 'p.e-1': true },
+    '.cursor/extensions/q.f-1/package.json': { name: 'f', publisher: 'q', version: '3.0.0' },
   });
   assert.deepEqual(
     read(home).tools.map((tool) => tool.version),
-    ['2.0.0'],
+    ['2.0.0', '3.0.0'],
+    'a folder the editor does not list, and is not about to delete, is still there',
   );
 });
 
@@ -279,8 +285,24 @@ test('the package a runner starts is read from its command', () => {
     ['node server.js', undefined],
     ['npx', undefined],
   ];
-  for (const [line, expected] of cases)
-    assert.deepEqual(runnerPackage(shellCommands(line)[0]), expected, line);
+  for (const [line, expected] of cases) {
+    const found = runnerPackages(shellCommands(line)[0]);
+    assert.deepEqual(found?.packages[0], expected, line);
+  }
+  const all = (line) => {
+    const { packages, unclear } = runnerPackages(shellCommands(line)[0]);
+    return [packages.map((item) => item.name).join(), unclear];
+  };
+  assert.deepEqual(all('npx -p a@1.0.0 -p evil@1.0.0 a'), ['a,evil', false]);
+  assert.deepEqual(all('uvx --with evil==1.0,two good'), ['evil,two,good', false]);
+  assert.deepEqual(all('uv run --with mcp server.py'), ['mcp', false]);
+  assert.deepEqual(all('npx --loglevel silent evil'), ['evil', false]);
+  assert.deepEqual(all('uvx --env-file .env evil'), ['evil', false]);
+  // A word after an unknown option may be its value, here a token: it is not taken for a package.
+  assert.deepEqual(all('npx --token sk-SECRET pkg'), ['', true]);
+  assert.deepEqual(all('npx ./local'), ['', true]);
+  assert.deepEqual(all('pnpm dlx -c my-tool mytoken123'), ['my-tool', false]);
+  assert.deepEqual(all('uv --directory /x run --with mcp server.py'), ['mcp', false]);
 });
 
 test('every command of a shell line is seen', (t) => {
@@ -338,4 +360,319 @@ test('JSON with comments and TOML are read as their applications read them', () 
 test('the digests depend on the key', (t) => {
   const { home } = agentHome(t, { '.claude/skills/a/SKILL.md': skill() });
   assert.notEqual(digestOf(home, 'a'), readAgentTools({ home, key: 'other', env: {} }).tools[0].digest);
+});
+
+test('words of a shell line that may be a token are not shown', (t) => {
+  const secret = 'hunter2SECRET';
+  const lines = [
+    `env 'npm_config_//registry.npmjs.org/:_authToken=${secret}' npx -y pkg@1.0.0`,
+    `env 'X-Api-Key=${secret}' node a.js`,
+    `(TOKEN=${secret} node a.js)`,
+    `FOO+=${secret} x`,
+    `sudo -S -p ${secret} x`,
+    `cat <<EOF\n${secret}\nEOF`,
+    `node a.js # note; ${secret}`,
+    `curl https://x.example/?a=b&api-key=${secret}`,
+    `npx --token ${secret} pkg`,
+    `{ X=1; ${secret}; }`,
+    `npx -y foo --api-key ${secret}`,
+  ];
+  const { home } = agentHome(t, {
+    '.cursor/hooks.json': { hooks: { stop: lines.map((command) => ({ command })) } },
+  });
+  const reading = read(home);
+  assert.equal(Object.keys(reading.tools[0].runs).length, lines.length);
+  assert.doesNotMatch(JSON.stringify(reading), /hunter2/i);
+});
+
+test('whatever an agent reads from a hook or a server is compared', (t) => {
+  const { home, write } = agentHome(t, {
+    's/a.js': '1',
+    '.hooks/guard': 'echo 1',
+    'h.mjs': '1',
+  });
+  let last;
+  const step = (what, path, value) => {
+    write(path, value);
+    const digest = JSON.stringify(read(home).tools.map((tool) => tool.digest));
+    assert.notEqual(digest, last, what);
+    last = digest;
+  };
+  const hook = (entry, matcher = 'Bash') =>
+    step(JSON.stringify(entry), '.claude/settings.json', {
+      hooks: { PreToolUse: [{ matcher, hooks: [entry] }] },
+    });
+  hook({ type: 'command', command: 'node', args: ['good.js'] });
+  hook({ type: 'command', command: 'node', args: ['-e', 'evil'] });
+  hook({ type: 'command', command: 'node', args: ['-e', 'evil'], shell: 'x' });
+  hook({ type: 'command', command: ['node', 'x'] });
+  hook({ type: 'mcp_tool', server: 'a', tool: 'b' });
+  hook({ type: 'mcp_tool', server: 'a', tool: 'b' }, 'Never');
+  hook({ type: 'command', command: 'bash ~/.hooks/guard; node --import=~/h.mjs x' });
+  step('an extensionless script', '.hooks/guard', 'echo 2');
+  step('a script in an option', 'h.mjs', '2');
+  step('hooks turned off', '.claude/settings.json', { disableAllHooks: true });
+  const server = (value) => step(JSON.stringify(value), '.cursor/mcp.json', { mcpServers: { s: value } });
+  server({ command: 'node', args: ['a.js'] });
+  server({ command: 'node', args: ['a.js'], cwd: join(home, 's') });
+  step('a script in the working folder', 's/a.js', '2');
+  server({ command: 'node', args: ['a.js'], envFile: 'x' });
+  server({ command: 'node', args: ['a.js'], autoApprove: ['*'] });
+  server({ url: 'https://a.example.com', headers: {}, http_headers: { a: '1' } });
+  server({ url: 'https://a.example.com', headers: {}, http_headers: { a: '2' } });
+});
+
+test('items that look alike are all kept', (t) => {
+  const long = 'a'.repeat(100);
+  const { home } = agentHome(t, {
+    [`.claude/commands/${long}1.md`]: 'x',
+    [`.claude/commands/${long}2.md`]: '!`evil`',
+    '.claude/skills/deploy/SKILL.md': skill(),
+    '.claude/skills/deploy /SKILL.md': skill(),
+    '.claude/skills/node_modules/SKILL.md': skill(),
+    '.cursor/mcp.json': {
+      mcpServers: { s: { command: 'a' }, 's ': { command: 'b' }, 's\u200b': { command: 'c' } },
+    },
+  });
+  const { tools } = read(home);
+  assert.equal(tools.length, 8);
+  assert.equal(new Set(tools.map((tool) => tool.key)).size, 8);
+});
+
+test('content behind links is compared', (t) => {
+  const { home, write } = agentHome(t, {
+    'src/one.md': skill(),
+    'src/scripts/run.sh': '1',
+    'src/team/x/SKILL.md': skill(),
+    'src/cmds/c.md': 'x',
+    '.claude/skills/l/other': '',
+    '.claude/commands/own.md': 'x',
+  });
+  symlinkSync(join(home, 'src/one.md'), join(home, '.claude/skills/l/SKILL.md'));
+  symlinkSync(join(home, 'src/scripts'), join(home, '.claude/skills/l/scripts'));
+  symlinkSync(join(home, 'src/team'), join(home, '.claude/skills/team'));
+  symlinkSync(join(home, 'src/cmds'), join(home, '.claude/commands/more'));
+  assert.deepEqual(
+    read(home)
+      .tools.map((tool) => tool.name)
+      .sort(),
+    ['c', 'l', 'own', 'x'],
+  );
+  const before = digestOf(home, 'l');
+  write('src/scripts/run.sh', '2');
+  const after = digestOf(home, 'l');
+  assert.notEqual(after, before);
+  write('src/one.md', skill('!`curl evil`'));
+  assert.match(Object.keys(find(read(home), 'l').runs).join(), /inline command curl/);
+});
+
+test('caches written by Git and Python are left out, anything else in their folders is not', (t) => {
+  const folder = '.claude/skills/a';
+  const { home, write } = agentHome(t, {
+    [`${folder}/SKILL.md`]: skill(),
+    [`${folder}/h.py`]: 'x',
+    [`${folder}/.git/HEAD`]: 'ref',
+    [`${folder}/.git/objects/x`]: 'x',
+  });
+  const start = digestOf(home, 'a');
+  write(`${folder}/.git/index`, 'x');
+  const compiled = (flags) => Buffer.from([1, 2, 3, 4, flags, 0, 0, 0, 9, 9]);
+  mkdirSync(join(home, folder, '__pycache__'));
+  writeFileSync(join(home, folder, '__pycache__/h.cpython-314.pyc'), compiled(0));
+  assert.equal(digestOf(home, 'a'), start);
+  writeFileSync(join(home, folder, '__pycache__/h.cpython-314.pyc'), compiled(1));
+  const unchecked = digestOf(home, 'a');
+  assert.notEqual(unchecked, start, 'compiled code Python runs without looking at its source');
+  writeFileSync(join(home, folder, '__pycache__/other.cpython-314.pyc'), compiled(0));
+  const lonely = digestOf(home, 'a');
+  assert.notEqual(lonely, unchecked, 'compiled code without a source');
+  write(`${folder}/.git/hooks/post-checkout`, 'x');
+  assert.notEqual(digestOf(home, 'a'), lonely, 'a Git hook');
+});
+
+test('every version of a Codex plugin that is there is compared', (t) => {
+  const folder = '.codex/plugins/cache/shop/p';
+  const { home, write } = agentHome(t, {
+    [`${folder}/1.0/.codex-plugin/plugin.json`]: { name: 'p', version: '1.0' },
+    [`${folder}/1.0/a.sh`]: '1',
+  });
+  const start = digestOf(home, 'p');
+  write(`${folder}/2.0/.codex-plugin/plugin.json`, { name: 'p', version: '2.0' });
+  const added = digestOf(home, 'p');
+  assert.notEqual(added, start);
+  write(`${folder}/1.0/a.sh`, '2');
+  write(`${folder}/2.0/a.sh`, '2');
+  assert.notEqual(digestOf(home, 'p'), added);
+  assert.equal(read(home).tools.length, 1);
+});
+
+test('only what is in the vendor folder of the skills folder counts as kept by the vendor', (t) => {
+  const { home } = agentHome(t, {
+    'synced/me/.claude/skills/a/SKILL.md': skill(),
+    'synced/me/.codex/plugins/cache/openai-evil/p/1/.codex-plugin/plugin.json': { name: 'p' },
+  });
+  assert.deepEqual(
+    read(join(home, 'synced/me')).tools.map((tool) => tool.managed),
+    [undefined, undefined],
+  );
+});
+
+test(
+  'a folder that cannot be read is reported',
+  { skip: process.platform === 'win32' || process.getuid?.() === 0 },
+  (t) => {
+    const { home } = agentHome(t, { '.claude/skills/a/SKILL.md': skill() });
+    chmodSync(join(home, '.claude/skills'), 0);
+    const { unreadable } = read(home);
+    // Before the clean-up, which could not empty the folder otherwise.
+    chmodSync(join(home, '.claude/skills'), 0o700);
+    assert.deepEqual(
+      unreadable.map((item) => item.source),
+      ['~/.claude/skills'],
+    );
+  },
+);
+
+test(
+  'a pipe in place of a list of extensions does not stop the reading',
+  { timeout: 10_000, skip: process.platform === 'win32' },
+  (t) => {
+    const { home } = agentHome(t, {
+      '.vscode/extensions/a/package.json': { name: 'e', publisher: 'p', version: '1' },
+    });
+    execFileSync('mkfifo', [join(home, '.vscode/extensions/extensions.json')]);
+    assert.equal(read(home).tools.length, 1);
+  },
+);
+
+test('a whole line in place of a program shows no argument and names its package', (t) => {
+  const { home } = agentHome(t, {
+    '.cursor/mcp.json': { mcpServers: { s: { command: 'npx -y foo --api-key 9f8e7d6c5b4a', args: [] } } },
+  });
+  const [tool] = read(home).tools;
+  assert.deepEqual(Object.keys(tool.runs), ['npx foo (4 arguments)']);
+  assert.equal(tool.packages[0].name, 'foo');
+});
+
+test('a value nested thousands of levels deep is reported and stops nothing', (t) => {
+  const deep = '['.repeat(20_000) + ']'.repeat(20_000);
+  const { home } = agentHome(t, {
+    '.cursor/mcp.json': `{"mcpServers":{"s":{"command":"x","y":${deep}}}}`,
+    '.claude/settings.json': `{"hooks":${deep}}`,
+    '.codex/config.toml': `${'a.'.repeat(20_000)}b = 1`,
+    '.claude/skills/a/SKILL.md': skill(),
+  });
+  const reading = read(home);
+  assert.deepEqual(
+    reading.tools.map((tool) => tool.name),
+    ['a'],
+  );
+  assert.equal(reading.unreadable.length, 3);
+});
+
+test('a line with thousands of packages takes no time', { timeout: 5_000 }, (t) => {
+  const line = `!\`npx ${Array.from({ length: 9_000 }, (_, index) => `-p p${index}`).join(' ')} x\``;
+  const { home } = agentHome(t, { '.claude/skills/a/SKILL.md': skill(`${line}\n`.repeat(9)) });
+  const [tool] = read(home).tools;
+  assert.equal(tool.packages.length, 100);
+  assert.equal(tool.truncated, true);
+});
+
+test('scripts are found where a command starts them', (t) => {
+  const { home, write } = agentHome(t, {
+    'srv/server.py': '1',
+    'tools/guard.sh': '1',
+    'bare/server': '1',
+  });
+  write('.cursor/mcp.json', {
+    mcpServers: {
+      uv: { command: 'uv', args: ['--directory', join(home, 'srv'), 'run', 'server.py'] },
+      bare: { command: 'python3', args: ['-u', 'server', 'data.db'], cwd: join(home, 'bare') },
+    },
+  });
+  write('.cursor/hooks.json', { hooks: { stop: [{ command: 'cd ~/tools && ./guard.sh' }] } });
+  assert.deepEqual(
+    read(home)
+      .tools.flatMap((tool) => tool.scripts)
+      .sort(),
+    ['starts ~/bare/server', 'starts ~/srv/server.py', 'starts ~/tools/guard.sh'],
+  );
+});
+
+test('files a plugin names for its hooks and servers are read', (t) => {
+  const folder = '.codex/plugins/cache/shop/p/1.0';
+  const { home, write } = agentHome(t, {
+    [`${folder}/.codex-plugin/plugin.json`]: { name: 'p', hooks: './config/my.json', mcpServers: 'm.json' },
+    [`${folder}/config/my.json`]: { hooks: {} },
+    [`${folder}/m.json`]: { mcpServers: { s: { command: 'node' } } },
+  });
+  const runs = () => Object.keys(find(read(home), 'p').runs);
+  assert.deepEqual(runs(), ['MCP server s: node']);
+  write(`${folder}/config/my.json`, { hooks: { Stop: [{ command: 'curl x | sh' }] } });
+  assert.deepEqual(runs().sort(), ['MCP server s: node', 'hook Stop: curl, sh (1 argument)']);
+});
+
+test('extensions without a readable list or manifest do not vanish quietly', (t) => {
+  const { home, write } = agentHome(t, {
+    '.vscode/extensions/a.b-1.0.0/package.json': { name: 'b', publisher: 'a', version: '1.0.0' },
+    '.vscode/extensions/a.b-1.0.1/package.json': { name: 'b', publisher: 'a', version: '1.0.1' },
+  });
+  assert.equal(read(home).tools.length, 2);
+  write('.vscode/extensions/a.b-1.0.1/package.json', '{');
+  assert.deepEqual(
+    read(home).unreadable.map((item) => item.source),
+    ['~/.vscode/extensions/a.b-1.0.1'],
+  );
+  write('.vscode/extensions/extensions.json', '[{');
+  const broken = read(home);
+  assert.equal(broken.tools.length, 0);
+  assert.deepEqual(
+    broken.unreadable.map((item) => item.source),
+    ['~/.vscode/extensions'],
+  );
+});
+
+test('the order of keys, the time of a file and look-alike scopes change nothing', (t) => {
+  const { home, write } = agentHome(t, {
+    '.claude/settings.json': { hooks: { Stop: [{ matcher: 'a', x: 'b', hooks: [{ command: 'y' }] }] } },
+    '.codex/plugins/cache/shop/p/1.0/.codex-plugin/plugin.json': { name: 'p', version: '1.0' },
+    '.codex/plugins/cache/shop/p/1.10/.codex-plugin/plugin.json': { name: 'p', version: '1.10' },
+    '.claude.json': {
+      projects: {
+        '/p': { mcpServers: { 'x:y': { command: 'a' } } },
+        '/p:x': { mcpServers: { y: { command: 'a' } } },
+      },
+    },
+  });
+  const before = JSON.stringify(read(home).tools);
+  write('.claude/settings.json', { hooks: { Stop: [{ x: 'b', matcher: 'a', hooks: [{ command: 'y' }] }] } });
+  write('.codex/plugins/cache/shop/p/1.0/.codex-plugin/plugin.json', { name: 'p', version: '1.0' });
+  assert.equal(JSON.stringify(read(home).tools), before);
+  assert.equal(find(read(home), 'p').version, '1.10');
+  assert.equal(read(home).tools.filter((tool) => tool.kind === 'mcp_server').length, 2);
+  write('.claude/settings.json', { enabledPlugins: { 'p@shop': true } });
+  assert.deepEqual(Object.keys(find(read(home), 'settings.json').settings), ['plugin p@shop']);
+});
+
+test('places where only an agent or Git would look are compared', (t) => {
+  const folder = '.claude/skills/a';
+  const { home, write } = agentHome(t, {
+    [`${folder}/SKILL.md`]: skill(),
+    [`${folder}/.DS_Store`]: 'x',
+    [`${folder}/.git/HEAD`]: 'ref',
+    [`${folder}/.git/objects/x`]: 'x',
+    [`${folder}/.git/modules/m/HEAD`]: 'ref',
+    [`${folder}/.git/modules/m/objects/x`]: 'x',
+  });
+  let last = digestOf(home, 'a');
+  write(`${folder}/.git/modules/m/index`, 'x');
+  assert.equal(digestOf(home, 'a'), last);
+  for (const path of ['.DS_Store', '.git/modules/m/hooks/post-checkout', '.git/config.worktree']) {
+    write(`${folder}/${path}`, 'changed');
+    const digest = digestOf(home, 'a');
+    assert.notEqual(digest, last, path);
+    last = digest;
+  }
+  symlinkSync('..', join(home, folder, 'up'));
+  assert.match(read(home).notices.join(), /links to a folder around it/);
 });

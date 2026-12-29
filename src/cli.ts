@@ -71,6 +71,21 @@ function currentInventory(config: Config, store: Store): Inventory {
   );
 }
 
+const openAgentFindings = (store: Store): Assessment[] =>
+  store.findings().filter((item) => item.category === 'agent_tool' && item.active !== false);
+
+/** What the last scan said about agent tools it could not compare, for a scan that does not read them. */
+function lastAgentProblems(store: Store) {
+  const last = JSON.parse(store.getMeta('last_scan') ?? '{}') as {
+    errors?: { source: string; message: string }[];
+    notices?: string[];
+  };
+  return {
+    errors: (last.errors ?? []).filter((error) => error.source === 'agent-tools'),
+    notices: (last.notices ?? []).filter((notice) => notice.startsWith('Agent tools:')),
+  };
+}
+
 /** The inventory for one scan and, with `agent_tools`, what changed in the agent tools on this machine. */
 async function scanInputs(
   config: Config,
@@ -102,7 +117,7 @@ async function scanInputs(
     return {
       inventory: known,
       agentTools: {
-        findings: store.findings().filter((item) => item.category === 'agent_tool' && item.active !== false),
+        findings: openAgentFindings(store),
         errors: [{ source: 'agent-tools', message }],
         notices: [],
       },
@@ -635,8 +650,11 @@ function intakeProblems(config: Config): string[] {
   return problems;
 }
 /** The folder of a project named by its folder or by one of its files. */
-const projectFolder = (project: string) =>
-  statSync(resolve(project)).isDirectory() ? resolve(project) : dirname(resolve(project));
+const projectFolder = (project: string) => {
+  const path = resolve(project);
+  // One that does not exist is reported by the reader, by its name.
+  return existsSync(path) && !statSync(path).isDirectory() ? dirname(path) : path;
+};
 
 async function initialize(): Promise<void> {
   const directory = resolve(values.directory ?? '.');
@@ -988,7 +1006,15 @@ async function runAgents(): Promise<void> {
       );
     const store = new Store(config.database, { migrate: false });
     try {
-      const accepted = approveAgentTools(store, values.all ? 'all' : ids);
+      const settings = config.agent_tools;
+      const accepted = values.all
+        ? approveAgentTools(
+            store,
+            'all',
+            Date.now(),
+            changesSinceApproval(store, (key) => readConfigured(settings, key)).changes,
+          )
+        : approveAgentTools(store, ids);
       if (values.json) output(accepted);
       else
         console.log(
@@ -1005,7 +1031,7 @@ async function runAgents(): Promise<void> {
   const settings = config?.agent_tools ?? { home: true, projects: [], ignore_packages: [] };
   const scope = {
     ...settings,
-    projects: [...settings.projects, ...(values.project ?? []).map((project) => resolve(project))],
+    projects: [...settings.projects, ...(values.project ?? []).map((project) => projectFolder(project))],
   };
   const store =
     config?.agent_tools && !values.project && existsSync(config.database)
@@ -2005,7 +2031,13 @@ async function main(): Promise<void> {
       };
       firstScanNotice(config, store, Boolean(values.fixture), inventory);
       const inputs = values.fixture
-        ? { inventory }
+        ? {
+            inventory: config.agent_tools && !dry ? withSavedAgentTools(inventory, store) : inventory,
+            // A fixture scan does not read this machine; what is open stays as it is.
+            ...(config.agent_tools && !dry
+              ? { agentTools: { findings: openAgentFindings(store), ...lastAgentProblems(store) } }
+              : {}),
+          }
         : await scanInputs(config, store, { inventory, persist: !dry });
       const report = await runScan({
         config,

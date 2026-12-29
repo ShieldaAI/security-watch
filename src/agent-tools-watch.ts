@@ -21,6 +21,10 @@ export const AGENT_TOOLS_SYSTEM = 'agent-tools';
 const KEYS = {
   key: 'agent_tools:key',
   approved: 'agent_tools:approved',
+  /** Sources the starting point could not include because they were unreadable. */
+  missing: 'agent_tools:missing',
+  /** What joined the starting point later, until a finished scan has said so. */
+  joined: 'agent_tools:joined',
   /** What the last scan saw, by change identifier: approving accepts exactly this. */
   last: 'agent_tools:last',
   pending: 'agent_tools:pending',
@@ -150,7 +154,12 @@ export function compareTool(
         : 'medium';
   }
   if (tool.kind === 'extension') priority = before ? 'low' : 'medium';
-  else if (tool.managed) {
+  // Only for an update that starts nothing more: a place meant for the vendor is no proof of origin.
+  else if (
+    tool.managed &&
+    before &&
+    !Object.keys(tool.runs).some((name) => !Object.hasOwn(before.runs, name))
+  ) {
     details.push("Kept up to date by the agent's vendor, so it is ranked one level lower");
     priority = priority === 'high' ? 'medium' : 'low';
   }
@@ -327,7 +336,11 @@ export async function toolPackages(
   const wanted = new Map<string, { item: AgentToolPackage; users: Set<string> }>();
   for (const tool of tools)
     for (const item of tool.packages) {
-      if (matches(options.ignore ?? [], item.name)) continue;
+      // PyPI treats Acme_Tool and acme-tool as one name, and so must the list of names never sent.
+      const ignored = (options.ignore ?? []).map((pattern) =>
+        item.ecosystem === 'PyPI' ? pattern.toLowerCase().replace(/[-_.]+/g, '-') : pattern,
+      );
+      if (matches(ignored, item.name)) continue;
       const key = `${item.ecosystem}:${packageLabel(item)}${item.unresolved ? ':range' : ''}`;
       if (!wanted.has(key)) wanted.set(key, { item, users: new Set() });
       wanted.get(key)!.users.add(`${kindLabel[tool.kind]} ${tool.name} in ${tool.path}`);
@@ -351,7 +364,7 @@ export async function toolPackages(
         }
         resolved[key] = version;
       }
-      const id = `tool:${item.ecosystem}:${item.name}${item.version ? `@${item.version}` : ''}`;
+      const id = `tool:${item.ecosystem}:${item.name}${item.version ? `@${item.version}` : item.tag ? `@${item.tag}` : ''}`;
       components.set(id, {
         id,
         ecosystem: item.ecosystem,
@@ -439,13 +452,16 @@ function maliciousFinding(item: MaliciousExtension, tools: readonly AgentTool[],
 }
 
 interface Approval {
+  id: string;
   at: string;
+  /** When a scan first reported it. Until then it is kept however old it is. */
+  reported?: string;
   count: number;
   names: string[];
 }
 const recentApprovals = (store: Store, now: number): Approval[] =>
   (parsed<Approval[]>(store, KEYS.approvals) ?? []).filter(
-    (approval) => now - Date.parse(approval.at) < APPROVAL_SHOWN_MS,
+    (approval) => !approval.reported || now - Date.parse(approval.reported) < APPROVAL_SHOWN_MS,
   );
 
 /** Adds the packages of agent tools to an inventory. The caller's inventory is not changed. */
@@ -536,11 +552,50 @@ export async function watchAgentTools(options: {
       `${message} What it configures is not compared.`,
       `${message} Its last known state is used.`,
     );
-    tools.push(...last.filter((tool) => tool.source === source && !seen.has(tool.key)));
+    tools.push(
+      ...last.filter(
+        (tool) =>
+          !seen.has(tool.key) &&
+          (tool.source === source || tool.path === source || tool.path.startsWith(`${source}/`)),
+      ),
+    );
   }
 
   const first = approved === undefined;
+  // What could not be read when the starting point was recorded joins it once it can be.
+  const missing = parsed<string[]>(store, KEYS.missing) ?? [];
+  const unreadable = reading.unreadable.map((item) => item.source);
+  const late = missing.filter((source) => !unreadable.includes(source));
+  if (approved && late.length) {
+    const joining = tools.filter(
+      (tool) =>
+        !Object.hasOwn(approved, tool.key) &&
+        late.some(
+          (source) => tool.source === source || tool.path === source || tool.path.startsWith(`${source}/`),
+        ),
+    );
+    for (const tool of joining) approved[tool.key] = kept(tool);
+    const joined = [...(parsed<string[]>(store, KEYS.joined) ?? [])];
+    if (joining.length)
+      joined.push(
+        `Agent tools: ${late.join(', ')} can be read now; ${joining.length} found there and recorded as the starting point, without a review.`,
+      );
+    // Both at once, before anything can stop this scan: what is added from now on is a change.
+    if (options.persist !== false)
+      store.atomically(() => {
+        const current = parsed<ApprovedList>(store, KEYS.approved) ?? {};
+        for (const tool of joining) current[tool.key] = kept(tool);
+        save(KEYS.approved, current);
+        save(
+          KEYS.missing,
+          missing.filter((source) => unreadable.includes(source)),
+        );
+        save(KEYS.joined, joined);
+      });
+    else notices.push(...joined);
+  }
   const changes = first ? [] : changesSince(tools, approved);
+  notices.push(...(options.persist === false ? [] : (parsed<string[]>(store, KEYS.joined) ?? [])));
   const pending = parsed<PendingState>(store, KEYS.pending) ?? { changes: {}, batches: {} };
   const compared = changeFindings(changes, pending, now);
   const findings = compared.findings;
@@ -553,8 +608,10 @@ export async function watchAgentTools(options: {
     );
   }
 
-  let malicious = parsed<MaliciousExtension[]>(store, KEYS.malicious) ?? [];
   const installed = new Set(tools.map((tool) => `${tool.name}@${tool.version ?? ''}`));
+  let malicious = (parsed<MaliciousExtension[]>(store, KEYS.malicious) ?? []).filter((item) =>
+    installed.has(`${item.name}@${item.version ?? ''}`),
+  );
   if (config.sources.osv)
     try {
       malicious = await maliciousExtensions(tools, http);
@@ -562,14 +619,14 @@ export async function watchAgentTools(options: {
       if (options.signal?.aborted) throw error;
       const message = 'OSV could not be asked about editor extensions.';
       failed('osv:extensions', message, message);
-      malicious = malicious.filter((item) => installed.has(`${item.name}@${item.version ?? ''}`));
     }
   findings.push(...malicious.map((item) => maliciousFinding(item, tools, now)));
 
-  for (const { at, count, names } of recentApprovals(store, now))
+  const approvals = recentApprovals(store, now);
+  for (const { id, at, count, names } of approvals)
     findings.push(
       finding(
-        `agent-tools-approval:${at}`,
+        `agent-tools-approval:${id}`,
         'low',
         `${count} agent tool change${count === 1 ? ' was' : 's were'} approved`,
         `Approved at ${at}: ${list(names)}. If nobody on your side did this, something else on this machine did.`,
@@ -587,14 +644,30 @@ export async function watchAgentTools(options: {
   const inventory = withSystem(options.inventory, packages.components, now);
 
   if (first && !reading.roots) return { inventory, findings, errors, notices, tools, changes, first };
-  save(KEYS.key, key);
-  if (first) save(KEYS.approved, Object.fromEntries(tools.map((tool) => [tool.key, kept(tool)])));
-  save(KEYS.last, tools);
-  save(KEYS.pending, compared.state);
-  save(KEYS.failures, failing);
-  save(KEYS.resolved, packages.resolved);
-  save(KEYS.malicious, malicious);
-  save(KEYS.system, packages.components);
+  const secret = key;
+  // In one step: a monitor stopped in the middle would otherwise leave a state that fits nothing.
+  const record = () => {
+    save(KEYS.key, secret);
+    save(KEYS.joined, []);
+    if (first) save(KEYS.approved, Object.fromEntries(tools.map((tool) => [tool.key, kept(tool)])));
+    save(KEYS.missing, first ? unreadable : missing.filter((source) => unreadable.includes(source)));
+    // Read again: an approval given while this scan ran is for the next one.
+    const reported = new Set(approvals.map((item) => item.id));
+    if (reported.size)
+      save(
+        KEYS.approvals,
+        recentApprovals(store, now).map((item) =>
+          reported.has(item.id) && !item.reported ? { ...item, reported: timestamp(now) } : item,
+        ),
+      );
+    save(KEYS.last, tools);
+    save(KEYS.pending, compared.state);
+    save(KEYS.failures, failing);
+    save(KEYS.resolved, packages.resolved);
+    save(KEYS.malicious, malicious);
+    save(KEYS.system, packages.components);
+  };
+  if (options.persist !== false) store.atomically(record);
   return { inventory, findings, errors, notices, tools, changes, first };
 }
 
@@ -603,12 +676,32 @@ export function approveAgentTools(
   store: Store,
   ids: readonly string[] | 'all',
   now = Date.now(),
+  /** What waits right now. With it, `all` is refused when that is not what the last scan saw. */
+  current?: readonly AgentToolChange[],
+): AgentToolChange[] {
+  // Two approvals at once must not undo one another.
+  return store.atomically(() => approve(store, ids, now, current));
+}
+function approve(
+  store: Store,
+  ids: readonly string[] | 'all',
+  now: number,
+  current: readonly AgentToolChange[] | undefined,
 ): AgentToolChange[] {
   const approved = parsed<ApprovedList>(store, KEYS.approved);
   const tools = parsed<AgentTool[]>(store, KEYS.last);
   if (!approved || !tools)
     throw new Error('Nothing is recorded yet: run scan or start once with agent_tools configured.');
   const changes = changesSince(tools, approved);
+  const names = (items: readonly AgentToolChange[]) =>
+    items
+      .map((change) => change.id)
+      .sort()
+      .join();
+  if (ids === 'all' && current && names(current) !== names(changes))
+    throw new Error(
+      'The agent tools are not as the last scan saw them, so --all would accept something else than what is listed. Run scan, or wait for the next one, and look again.',
+    );
   const accepted = ids === 'all' ? changes : changes.filter((change) => ids.includes(change.id));
   if (ids !== 'all')
     for (const id of ids)
@@ -621,11 +714,16 @@ export function approveAgentTools(
   for (const change of accepted) for (const key of change.keys) approved[key] = kept(byKey.get(key)!);
   store.setMeta(KEYS.approved, JSON.stringify(approved), now);
   const approval: Approval = {
+    id: randomBytes(8).toString('hex'),
     at: timestamp(now),
     count: accepted.length,
     names: accepted.slice(0, 20).map((change) => `${kindLabel[change.kind]} ${change.name}`),
   };
-  store.setMeta(KEYS.approvals, JSON.stringify([...recentApprovals(store, now), approval].slice(-50)), now);
+  store.setMeta(
+    KEYS.approvals,
+    JSON.stringify([...recentApprovals(store, now), approval].slice(-1_000)),
+    now,
+  );
   return accepted;
 }
 

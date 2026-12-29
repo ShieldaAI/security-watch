@@ -82,8 +82,14 @@ test('findings, systems and the state of monitoring are on the page', async (t) 
   assert.match(page, /<strong>Fix:<\/strong> 2\.0\.0/);
   assert.match(page, /href="https:\/\/example\.com\/advisory"/);
   assert.match(page, /Watched systems \(1\)/);
+  const last = JSON.parse(store.getMeta('last_scan'));
+  store.setMeta('last_scan', JSON.stringify({ ...last, notices: ['Part of <it> is not compared.'] }));
+  const noted = renderStatusPage(store, config, now);
+  assert.match(noted, /complete, with the notes below/);
+  assert.match(noted, /Part of &lt;it&gt; is not compared/);
+  store.setMeta('last_scan', JSON.stringify(last));
   const [finding] = store.findings();
-  store.suppress(finding.id, now + 3_600_000, 'known');
+  store.suppress(finding.id, Date.parse('2100-01-01T00:00:00Z'), 'known');
   const quiet = renderStatusPage(store, config, now);
   assert.match(quiet, /Act on now \(0\)/);
   assert.match(quiet, /1 suppressed/);

@@ -712,6 +712,7 @@ export async function runScan(options: {
       completed_at: report.completed_at,
       degraded: report.degraded,
       errors: report.errors,
+      notices: report.notices,
       findings: report.findings.length,
       coverage: report.coverage,
       inventory_drift: report.inventory_drift,

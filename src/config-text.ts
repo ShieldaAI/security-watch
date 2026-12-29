@@ -7,6 +7,21 @@ type Table = Record<string, unknown>;
 /** Without a prototype, so that a key such as `__proto__` is a key like any other. */
 export const table = <T = unknown>(): Record<string, T> => Object.create(null) as Record<string, T>;
 
+/** No agent nests its settings this deep; a file that does would exhaust the stack of what reads it. */
+const MAX_NESTING = 64;
+export function notTooDeep<T>(value: T): T {
+  let level: unknown[] = [value];
+  for (let depth = 0; level.length; depth++) {
+    if (depth > MAX_NESTING) throw new Error('nested too deeply');
+    level = level.flatMap((item) =>
+      item && typeof item === 'object'
+        ? Object.values(item).filter((part) => part && typeof part === 'object')
+        : [],
+    );
+  }
+  return value;
+}
+
 /** The end of the quoted text that starts at `start`: the index after the closing quote. */
 function quotedEnd(text: string, start: number, escapes: boolean): number {
   const quote = text[start];

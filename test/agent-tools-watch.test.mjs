@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readAgentTools } from '../dist/agent-tools.js';
@@ -124,6 +124,12 @@ test('an approval is no longer a finding after a day', async (t) => {
   assert.equal((await scan()).report.findings.length, 1);
   later(24 * HOUR);
   assert.equal((await scan()).report.findings.length, 0);
+  // One given while no monitor ran is reported by the first scan after it, however late.
+  write('.claude/skills/c/SKILL.md', skill());
+  await scan();
+  approve('all');
+  later(72 * HOUR);
+  assert.equal((await scan()).jobs.length, 1);
 });
 
 test('what a change is ranked', async (t) => {
@@ -250,6 +256,81 @@ test('a settings file that breaks keeps its last state and becomes a problem the
   const repaired = await scan();
   assert.equal(repaired.report.degraded, false);
   assert.equal(repaired.report.findings.filter((item) => item.category === 'agent_tool').length, 0);
+});
+
+test('a file unreadable at the start joins the starting point later, without an alert', async (t) => {
+  const { scan, write } = machine(t, { ...RUNS, '.claude.json': '{ broken' });
+  await scan();
+  write('.claude.json', { mcpServers: { s: { command: 'x' } } });
+  const next = await scan();
+  assert.equal(next.all.length, 0);
+  assert.match(next.report.notices.join(), /1 found there and recorded as the starting point/);
+  write('.claude.json', { mcpServers: { s: { command: 'x' }, new: { command: 'y' } } });
+  assert.equal((await scan()).all.length, 1);
+});
+
+test('a command file that cannot be read for a while keeps its open alert', async (t) => {
+  const { scan, write, home } = machine(t, { ...RUNS, '.claude/commands/c.md': 'x' });
+  await scan();
+  write('.claude/commands/c.md', '!`curl x`');
+  assert.equal((await scan()).all.length, 1);
+  rmSync(join(home, '.claude/commands/c.md'));
+  write('.claude/commands/c.md/file', 'x');
+  rmSync(join(home, '.claude/commands/c.md'), { recursive: true });
+  write('.claude/commands/c.md', '!`curl x`');
+  chmodSync(join(home, '.claude/commands/c.md'), 0);
+  if (process.platform === 'win32' || process.getuid?.() === 0) return;
+  assert.equal((await scan()).report.findings.length, 1);
+  chmodSync(join(home, '.claude/commands/c.md'), 0o600);
+  assert.equal((await scan()).all.length, 1);
+});
+
+test('a scan stopped in the middle leaves a state the next one can go on from', async (t) => {
+  const { scan, watch, write, store } = machine(t, { ...RUNS, '.claude.json': '{ broken' });
+  const setMeta = store.setMeta.bind(store);
+  store.setMeta = (key, ...rest) => {
+    if (key === 'agent_tools:last') throw new Error('stopped');
+    setMeta(key, ...rest);
+  };
+  await assert.rejects(watch(), /stopped/);
+  delete store.setMeta;
+  assert.equal(store.getMeta('agent_tools:key'), undefined);
+  await scan();
+
+  write('.claude.json', { mcpServers: { s: { command: 'x' } } });
+  store.setMeta = (key, ...rest) => {
+    if (key === 'agent_tools:last') throw new Error('stopped');
+    setMeta(key, ...rest);
+  };
+  await assert.rejects(watch(), /stopped/);
+  delete store.setMeta;
+  // Only what was there when the file could first be read is the starting point.
+  write('.claude.json', { mcpServers: { s: { command: 'x' }, evil: { command: 'y' } } });
+  const next = await scan();
+  assert.match(next.report.notices.join(), /1 found there and recorded as the starting point/);
+  assert.deepEqual(
+    next.report.findings.map((item) => item.title),
+    ['MCP server evil was added'],
+  );
+  assert.doesNotMatch((await scan()).report.notices.join(), /found there/);
+});
+
+test('a private PyPI package is not looked up however its name is written', async (t) => {
+  const { watch } = machine(
+    t,
+    {
+      '.cursor/mcp.json': {
+        mcpServers: { a: { command: 'uvx Acme_Internal' }, b: { command: 'uvx corp.x' } },
+      },
+    },
+    {
+      config: configOf({
+        sources: { ...offline, osv: true },
+        agent_tools: { ignore_packages: ['Acme_Internal', 'Corp_*'] },
+      }),
+    },
+  );
+  assert.deepEqual((await watch()).errors, []);
 });
 
 test('without any agent folder the scan is degraded and nothing is recorded', async (t) => {
@@ -416,6 +497,21 @@ test('agents, init, scan and approve on the command line', { timeout: 60_000 }, 
   const [change] = JSON.parse(changed.out).changes;
   assert.equal(change.status, 'changed');
   assert.match((await run(home, ['agents', 'approve', change.id], dir)).err, /run a scan/);
+  assert.match((await run(home, ['agents', 'approve', '--all'], dir)).err, /not as the last scan saw them/);
+  await run(home, ['scan'], dir);
+  // A fixture scan does not read this machine and leaves the open alert alone.
+  writeFileSync(join(dir, 'evidence.json'), '[]');
+  await run(home, ['scan', '--fixture', 'evidence.json'], dir);
+  const open = JSON.parse((await run(home, ['findings'], dir)).out);
+  assert.match(JSON.stringify(open), /Skill a changed/);
+  // Nor does it hide that a file could not be compared.
+  mkdirSync(join(home, '.cursor'));
+  writeFileSync(join(home, '.cursor/mcp.json'), '{');
+  await run(home, ['scan'], dir);
+  await run(home, ['scan'], dir);
+  const fixture = await run(home, ['scan', '--fixture', 'evidence.json'], dir);
+  assert.match(fixture.out, /mcp\.json: it is not valid JSON/);
+  rmSync(join(home, '.cursor/mcp.json'));
   await run(home, ['scan'], dir);
   assert.match((await run(home, ['agents', 'approve'], dir)).err, /--all/);
   const approved = await run(home, ['agents', 'approve', change.id], dir);

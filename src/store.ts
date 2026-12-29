@@ -1035,6 +1035,10 @@ export class Store {
   getMeta(key: string): string | undefined {
     return this.#db.prepare('SELECT value FROM metadata WHERE key=?').get(key)?.value as string | undefined;
   }
+  /** @internal Runs reads and writes of metadata as one step: all of them are saved, or none. */
+  atomically<T>(fn: () => T): T {
+    return this.#transaction(fn);
+  }
   /** @internal Used by the scan and delivery workers; not part of the public API. */
   setMeta(key: string, value: string, now = Date.now()): void {
     if (!Number.isSafeInteger(now) || now < 0) throw new Error('Invalid metadata timestamp');
