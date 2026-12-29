@@ -2,6 +2,17 @@
 
 Versions follow [semantic versioning](https://semver.org/). What counts as a compatible change is defined in the [compatibility policy](docs/compatibility.md).
 
+## 1.7.0
+
+Tells you when a skill, plugin, MCP server, hook or editor extension of your coding agents changes, and can write a status page. Both are off by default; nothing changes for existing configurations, and the database schema stays at 8. To be published under the default `latest` tag; the GitHub Action is used as `uses: ShieldaAI/security-watch@v1.7.0`, the image is `ghcr.io/shieldaai/security-watch:1.7.0`.
+
+### Added
+
+- **`security-watch agents`** lists the skills, commands, sub-agents, plugins, MCP servers, hooks and extensions that Claude Code, Codex, Cursor and VS Code load on this machine, what they start or may run without asking, and which packages are not pinned. It checks those packages for known vulnerabilities and the extensions against OSV's malware list. It reads files, runs nothing, needs no configuration and stores nothing.
+- **`agent_tools`** in the configuration (or `init --agent-tools`) makes the monitor record these tools on its first scan and alert when one is added or changed. `security-watch agents approve ID` accepts exactly the state an alert described, and every approval is reported. Values of arguments, variables and headers are never shown or stored. See [agent tools](docs/agent-tools.md), including what it cannot see.
+- **`status_page.file`** rewrites one self-contained HTML file after every scan, and `security-watch page --output FILE` writes it once. The page warns by itself when the monitor has stopped updating it. Keep it behind a login. See [status page](docs/status-page.md).
+- The npm package exports the new finding category `agent_tool`. Code that handles every value of `Category` has one more to handle; findings have it only when `agent_tools` is configured.
+
 ## 1.6.1
 
 A first scan (a new database, and every `scan --dry-run`) takes seconds instead of up to half an hour, and a single passing cve.now failure no longer makes it degraded. Nothing changes for existing configurations, and the database schema stays at 8. To be published under the default `latest` tag; the GitHub Action is used as `uses: ShieldaAI/security-watch@v1.6.1`, the image is `ghcr.io/shieldaai/security-watch:1.6.1`.

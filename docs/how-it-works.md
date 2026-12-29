@@ -98,6 +98,7 @@ What leaves your machine:
 - cve.now receives npm package names and exact versions. OSV, when on, receives package ecosystems, names and versions. `check` and the MCP server send the same to OSV and nothing to cve.now.
 - FIRST receives CVE identifiers when EPSS is on, and SecurityContext (api.securitycontext.com) when `sources.securitycontext` is on.
 - The CISA KEV catalog and the news feeds are downloaded with ordinary requests.
+- With `agent_tools` on, and with the `agents` command, the npm and PyPI packages your agents start are checked like any other; npm or PyPI is asked for the newest release of those without an exact version, and OSV receives identifiers and versions of editor extensions. See [agent tools](agent-tools.md#what-leaves-the-machine).
 - Nothing else, unless you configure a model provider, Slack, email or a heartbeat. A model receives matched package and product names and versions plus selected evidence; Slack and email receive the alerts.
 
 Lockfiles, SBOMs, notes, owners and system names are not uploaded to advisory sources or models. There is no telemetry. Findings, evidence and history are stored in a local SQLite file; protect it, the configuration and `.env` as operational data.

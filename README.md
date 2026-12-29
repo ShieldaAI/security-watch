@@ -48,7 +48,7 @@ be added to assess those; it cannot lower a source's severity or mark something 
 Node.js 24.10 or newer. In a project folder:
 
 ```sh
-npx @shieldaai/security-watch@1.6.1 check
+npx @shieldaai/security-watch@1.7.0 check
 ```
 
 ```text
@@ -71,10 +71,10 @@ branch changed (`--base origin/main...`), one package, one advisory or an SBOM
 writes). In the project folder:
 
 ```sh
-npx @shieldaai/security-watch@1.6.1 init --project . --yes   # writes the config and an SBOM; sends nothing
-npx @shieldaai/security-watch@1.6.1 doctor                   # checks the files
-npx @shieldaai/security-watch@1.6.1 scan --dry-run           # one scan, prints what it would send
-npx @shieldaai/security-watch@1.6.1 start                    # keeps running; alerts print in this terminal
+npx @shieldaai/security-watch@1.7.0 init --project . --yes   # writes the config and an SBOM; sends nothing
+npx @shieldaai/security-watch@1.7.0 doctor                   # checks the files
+npx @shieldaai/security-watch@1.7.0 scan --dry-run           # one scan, prints what it would send
+npx @shieldaai/security-watch@1.7.0 start                    # keeps running; alerts print in this terminal
 ```
 
 `init` writes `security-watch.yaml`, `systems.yaml`, `.env.example` and the project's SBOM in
@@ -121,19 +121,33 @@ systems:
 See [systems described by hand](docs/setup.md#describe-systems-by-hand) and
 [library lists](docs/library-inventories.md).
 
+## Watch what your coding agents load
+
+Skills, plugins, MCP servers, hooks and editor extensions run with your rights and can change with
+any update. List them, and see which commands they start:
+
+```sh
+npx @shieldaai/security-watch@1.7.0 agents
+```
+
+With `agent_tools` in the configuration (`init --agent-tools`), the monitor alerts when one is added
+or changed, until you approve it. See [agent tools](docs/agent-tools.md).
+
 ## How teams use it
 
 | Setup                                  | What you do                                                                                                                                                                                                                       | Guide                                                        |
 | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
 | Try it                                 | `init` and `start` on a laptop, alerts in the terminal                                                                                                                                                                            | [Setup](docs/setup.md)                                       |
 | One monitor for a team                 | Run it on a small server or with the Docker image and `compose.yaml`, alerts to Slack or email                                                                                                                                    | [Docker](docs/docker.md), [operations](docs/operations.md)   |
-| Keep the list current                  | Each CI run sends a fresh SBOM to the monitor (GitHub Action `ShieldaAI/security-watch@v1.6.1`, or any pipeline with Node.js)                                                                                                     | [SBOMs and CI](docs/sbom.md)                                 |
-| Coding agents                          | Install the [plugin](https://github.com/ShieldaAI/security-watch/tree/main/plugins/security-watch) in Claude Code, Codex or Antigravity, or add `npx --yes @shieldaai/security-watch@1.6.1 mcp /path/to/project` as an MCP server | [Agents](docs/agents.md)                                     |
+| Keep the list current                  | Each CI run sends a fresh SBOM to the monitor (GitHub Action `ShieldaAI/security-watch@v1.7.0`, or any pipeline with Node.js)                                                                                                     | [SBOMs and CI](docs/sbom.md)                                 |
+| Coding agents                          | Install the [plugin](https://github.com/ShieldaAI/security-watch/tree/main/plugins/security-watch) in Claude Code, Codex or Antigravity, or add `npx --yes @shieldaai/security-watch@1.7.0 mcp /path/to/project` as an MCP server | [Agents](docs/agents.md)                                     |
 | Next to Dependabot or Dependency-Track | Keep them for fix pull requests and portfolio views; Security Watch adds products, news and owners                                                                                                                                | [Comparison](docs/how-it-works.md#compared-with-other-tools) |
 
 ## What it does not do
 
-- Open fix pull requests, or offer a web interface, portfolio views or a policy editor.
+- Open fix pull requests, or offer a web application, portfolio views or a policy editor. It can
+  write a read-only [status page](docs/status-page.md).
+- Judge a skill or plugin. It reports [what changed](docs/agent-tools.md), not whether it is safe.
 - Check a product's version range automatically. Product and news matches need a person, or an
   optional AI assessment, to confirm.
 - Prove that software is safe. An empty result can mean a missing version or an unsupported range.
@@ -142,7 +156,8 @@ See [systems described by hand](docs/setup.md#describe-systems-by-hand) and
 
 ## Privacy
 
-Advisory sources receive package names and versions, and CVE IDs for EPSS. Lockfiles, SBOMs,
+Advisory sources receive package names and versions, and CVE IDs for EPSS. With `agent_tools` on,
+or with the `agents` command, that includes the packages and editor extensions your agents use. Lockfiles, SBOMs,
 notes, owners and system names stay on your machine, and there is no telemetry. A model provider,
 Slack or email receive data only if you configure them. The full list is in
 [what leaves your machine](docs/how-it-works.md#what-leaves-your-machine).
@@ -152,6 +167,7 @@ Slack or email receive data only if you configure them. The full list is in
 - [Set up the monitor](docs/setup.md) and the [configuration reference](docs/configuration.md)
 - [One-off checks and AI agents](docs/agents.md)
 - [SBOMs and CI](docs/sbom.md) and [library lists](docs/library-inventories.md)
+- [Agent tools on a machine](docs/agent-tools.md) and the [status page](docs/status-page.md)
 - [How it works](docs/how-it-works.md): sources, coverage, decisions, limits
 - [Operations](docs/operations.md): commands, delivery, health, retention and backups
 - [Docker](docs/docker.md), [AI providers](docs/providers.md), [temporary mitigations](docs/mitigations.md)

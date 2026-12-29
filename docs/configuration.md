@@ -65,6 +65,20 @@ notifications:
 
 Set `SLACK_WEBHOOK_URL` through your shell, service manager or secret manager. Its value must be an HTTPS `hooks.slack.com/services/…` incoming webhook. The webhook chooses the channel; the model never chooses it. No credential value is needed in this file. See [Slack incoming webhooks](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/).
 
+## Agent tools and the status page
+
+Both are off unless configured.
+
+| Setting                       | Meaning                                                                                                       |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `agent_tools.home`            | Watch the agent tools in the home folder of the user the monitor runs as. Default `true`                      |
+| `agent_tools.projects`        | Up to 50 project folders, relative to the configuration file                                                  |
+| `agent_tools.ignore_packages` | npm and PyPI packages never looked up, by name or by a prefix ending in `*`                                   |
+| `policy.agent_tools`          | `levels` and `channels` for these alerts. Default: `high` and `critical`, to the channels of `policy.library` |
+| `status_page.file`            | An `.html` file rewritten after every scan, relative to the configuration file                                |
+
+While `agent_tools` is set, the system ID `agent-tools` is reserved. See [agent tools](agent-tools.md) and [status page](status-page.md).
+
 ## Scan schedule and news window
 
 The worker's scan interval and its news discovery window are separate settings. For a scan every 30 minutes covering the last 40 minutes:
