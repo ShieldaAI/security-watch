@@ -56,6 +56,7 @@ import {
   watchAgentTools,
   withSavedAgentTools,
 } from './agent-tools-watch.js';
+import { renderStatusPage, statusPageErrors, updateStatusPage, writeStatusPage } from './status-page.js';
 import { deliverPending, slackProblem, smtpProblem } from './delivery.js';
 import { safeHttp, validateDestination } from './http.js';
 
@@ -214,6 +215,7 @@ Findings:
   security-watch acknowledge FINDING_ID [--revision N]
   security-watch suppress FINDING_ID --hours 24 --reason TEXT
   security-watch retry DELIVERY_ID                 verify receipt before retrying an unknown delivery
+  security-watch page --output FILE.html           the findings and monitoring state as one web page
   security-watch agents approve ID [ID ...] | --all   accept changed agent tools as the last scan saw them
   security-watch shield-candidates [--all] [--unmitigated] [--omit-location] [--output NEW.json]
   security-watch vex [--system ID] [--include-not-affected] [--omit-mitigations] [--author TEXT] [--output NEW.json]
@@ -1099,6 +1101,7 @@ async function main(): Promise<void> {
       'fail-on',
       'json',
     ],
+    page: ['config', 'output'],
     agents: ['config', 'project', 'offline', 'all', 'json'],
     mcp: [],
     sbom: [
@@ -1606,6 +1609,7 @@ async function main(): Promise<void> {
     'shield-candidates',
     'vex',
     'status',
+    'page',
     'coverage',
     'inventory-drift',
     'deliveries',
@@ -1633,6 +1637,7 @@ async function main(): Promise<void> {
       'shield-candidates',
       'vex',
       'status',
+      'page',
       'coverage',
       'inventory-drift',
       'deliveries',
@@ -1839,6 +1844,13 @@ async function main(): Promise<void> {
       if (!report.ok) process.exitCode = 2;
       return;
     }
+    if (command === 'page') {
+      const file = values.output;
+      if (!file || !/\.html?$/i.test(file)) throw new Error('Name the page: --output FILE.html');
+      writeStatusPage(resolve(file), renderStatusPage(store, config));
+      console.log(`Wrote ${file}. It lists the weaknesses of your systems: keep it behind a login.`);
+      return;
+    }
     if (command === 'status') {
       const summary = store.summary();
       output({
@@ -1998,6 +2010,7 @@ async function main(): Promise<void> {
       const report = await runScan({
         config,
         ...inputs,
+        ...(dry || values.fixture ? {} : { problems: statusPageErrors(store, config) }),
         store,
         // A fixture stands for what the sources answer now: its records count as read now, so that a
         // preview does not turn into "unknown" as the file ages.
@@ -2027,6 +2040,13 @@ async function main(): Promise<void> {
           note: 'Rate-limited retries and future digest jobs remain queued. Run start to keep delivering them.',
         });
         if (delivery.failed || delivery.unknown) process.exitCode = 2;
+      }
+      if (!dry && !values.fixture) {
+        const problem = updateStatusPage(store, config);
+        if (problem) {
+          console.error(problem);
+          process.exitCode = 2;
+        }
       }
       if (report.degraded) process.exitCode = 2;
       return;
@@ -2100,6 +2120,7 @@ async function main(): Promise<void> {
               const report = await runScan({
                 config,
                 ...(await scanInputs(config, store, { signal: controller.signal })),
+                problems: statusPageErrors(store, config),
                 store,
                 signal: controller.signal,
               });
@@ -2133,6 +2154,14 @@ async function main(): Promise<void> {
               console.error('Worker cannot persist monitoring state; stopping.');
               process.exitCode = 1;
               stop = true;
+            })
+            .then(() => {
+              if (controller.signal.aborted) return;
+              const problem = updateStatusPage(store, config);
+              if (problem) console.error(problem);
+            })
+            .catch(() => {
+              console.error('The status page could not be written.');
             })
             .finally(() => {
               scanning = undefined;

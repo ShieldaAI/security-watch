@@ -229,6 +229,8 @@ export async function runScan(options: {
    * caller reads the machine: a scan of a fixture or a rehearsal must not.
    */
   agentTools?: { findings: Assessment[]; errors: { source: string; message: string }[]; notices: string[] };
+  /** Problems the caller already knows about; they make the scan degraded like its own. */
+  problems?: { source: string; message: string }[];
   /** A dry run sends nothing, so missing delivery credentials say nothing about it. */
   dryRun?: boolean;
 }): Promise<ScanReport> {
@@ -537,7 +539,7 @@ export async function runScan(options: {
     ...result.errors,
     ...(inventory.import_warnings ?? []).map((message) => ({ source: 'inventory:sbom', message })),
   ];
-  errors.push(...mitigationProblems, ...(options.agentTools?.errors ?? []));
+  errors.push(...mitigationProblems, ...(options.agentTools?.errors ?? []), ...(options.problems ?? []));
   const notices: string[] = [
     ...(inventory.name_notices ?? []),
     ...contextNotices,

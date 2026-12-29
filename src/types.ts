@@ -309,6 +309,8 @@ export interface Config {
    * format). Shown in alerts and `shield-candidates`; never changes applicability, priority or routing.
    */
   mitigations?: MitigationSource[];
+  /** An HTML file rewritten after every scan, to put on an internal web server. */
+  status_page?: { file: string };
   /** Watch the skills, plugins, MCP servers, hooks and editor extensions of AI agents on this machine. */
   agent_tools?: {
     /** Read the home folder of the user the monitor runs as. */

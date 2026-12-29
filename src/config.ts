@@ -331,6 +331,17 @@ export const configSchema = z
           ctx.addIssue({ code: 'custom', message: 'Give each mitigation source its own name' });
       })
       .optional(),
+    status_page: z
+      .object({
+        file: z
+          .string()
+          .trim()
+          .min(1)
+          .max(4096)
+          .regex(/\.html?$/i, 'Name an .html file'),
+      })
+      .strict()
+      .optional(),
     agent_tools: z
       .object({
         home: z.boolean().default(true),
@@ -531,6 +542,7 @@ export function loadConfig(path: string): Config {
   if (config.intake?.tls_key_file)
     config.intake.tls_key_file = resolve(dirname(resolve(path)), config.intake.tls_key_file);
   for (const source of config.mitigations ?? []) source.file = resolve(dirname(resolve(path)), source.file);
+  if (config.status_page) config.status_page.file = resolve(dirname(resolve(path)), config.status_page.file);
   if (config.agent_tools)
     config.agent_tools.projects = config.agent_tools.projects.map((project) =>
       resolve(dirname(resolve(path)), project),

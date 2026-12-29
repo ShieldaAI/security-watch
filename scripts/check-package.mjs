@@ -80,6 +80,7 @@ try {
     'dist/agent-tools.js',
     'dist/agent-tools-watch.js',
     'dist/config-text.js',
+    'dist/status-page.js',
     'dist/manifests.js',
     'dist/intake.js',
     'dist/upload.js',
