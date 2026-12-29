@@ -224,6 +224,11 @@ export async function runScan(options: {
   now?: number;
   onUrgent?: () => Promise<void>;
   signal?: AbortSignal;
+  /**
+   * What the agent tools watch found for this scan; its packages are already in `inventory`. The
+   * caller reads the machine: a scan of a fixture or a rehearsal must not.
+   */
+  agentTools?: { findings: Assessment[]; errors: { source: string; message: string }[]; notices: string[] };
   /** A dry run sends nothing, so missing delivery credentials say nothing about it. */
   dryRun?: boolean;
 }): Promise<ScanReport> {
@@ -400,6 +405,7 @@ export async function runScan(options: {
   };
   const interim = (finding: Assessment, basisHash: string): Assessment => {
     const previous = previousById.get(finding.id);
+    if (finding.category === 'agent_tool') return finding;
     if (!config.models.enabled || !previous || previous.active === false) return finding;
     if (store.getMeta(`assessment-basis:${finding.id}`) === basisHash && previous.ai) {
       // Retain unchanged analysis until reassessment; don't alternate record/digest/notify on every scan.
@@ -447,6 +453,12 @@ export async function runScan(options: {
     persist(decide(kept, config).action === decision.action ? kept : current);
   };
 
+  // The same agent tool findings go into every pass: one missing from a pass would be retired and
+  // raised again.
+  const assessAll = (...parameters: Parameters<typeof assess>): Assessment[] => [
+    ...assess(...parameters),
+    ...(options.agentTools?.findings ?? []),
+  ];
   const cached = store.evidence();
   if (!options.fixture && previousById.size) {
     // Apply known inventory changes before yielding to network I/O. The worker can deliver concurrently.
@@ -455,7 +467,7 @@ export async function runScan(options: {
     // of that evidence as of the last collection: time that passed while the monitor was stopped
     // must not turn an exclusion into an urgent "unknown" that the refresh then takes back.
     const collectedAt = Math.min(now, lastCollection(store, cached));
-    const current = assess(inventory, cached, config, now, collectedAt, knownEvents, knownFindings);
+    const current = assessAll(inventory, cached, config, now, collectedAt, knownEvents, knownFindings);
     const ids = new Set(current.map((a) => a.id));
     for (const finding of current)
       if (previousById.has(finding.id)) reconcile(finding, basis(finding, cachedById, collectedAt));
@@ -478,7 +490,7 @@ export async function runScan(options: {
   store.saveEvidence(result.evidence, result.checkpoints);
   let evidence = store.evidence();
   let evidenceById = new Map(evidence.map((e) => [e.id, e]));
-  let findings = assess(inventory, evidence, config, now, now, knownEvents, knownFindings);
+  let findings = assessAll(inventory, evidence, config, now, now, knownEvents, knownFindings);
   const contextNotices: string[] = [];
   if (config.sources.securitycontext && !options.fixture) {
     const refreshed = await refreshSecurityContext(
@@ -515,7 +527,7 @@ export async function runScan(options: {
       store.saveEvidence(listed, {});
       evidence = store.evidence();
       evidenceById = new Map(evidence.map((e) => [e.id, e]));
-      findings = assess(inventory, evidence, config, now, now, knownEvents, knownFindings);
+      findings = assessAll(inventory, evidence, config, now, now, knownEvents, knownFindings);
     }
   }
   remediationEvidence = evidence;
@@ -525,8 +537,12 @@ export async function runScan(options: {
     ...result.errors,
     ...(inventory.import_warnings ?? []).map((message) => ({ source: 'inventory:sbom', message })),
   ];
-  errors.push(...mitigationProblems);
-  const notices: string[] = [...(inventory.name_notices ?? []), ...contextNotices];
+  errors.push(...mitigationProblems, ...(options.agentTools?.errors ?? []));
+  const notices: string[] = [
+    ...(inventory.name_notices ?? []),
+    ...contextNotices,
+    ...(options.agentTools?.notices ?? []),
+  ];
   if (!options.fixture && !options.dryRun && missingCredentials(config).length)
     errors.push({
       source: 'credentials',

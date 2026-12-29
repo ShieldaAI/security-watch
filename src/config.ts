@@ -173,6 +173,7 @@ export const configSchema = z
         library: rule.default({ levels: ['critical'], basis: 'source_severity', channels: [] }),
         product: rule.default({ levels: ['high', 'critical'], basis: 'priority', channels: [] }),
         news: rule.default({ levels: ['high', 'critical'], basis: 'priority', channels: [] }),
+        agent_tools: rule.optional(),
         urgent_unknown: z.boolean().default(true),
         exploited_override: z.boolean().default(true),
         malware_override: z.boolean().default(true),
@@ -330,6 +331,22 @@ export const configSchema = z
           ctx.addIssue({ code: 'custom', message: 'Give each mitigation source its own name' });
       })
       .optional(),
+    agent_tools: z
+      .object({
+        home: z.boolean().default(true),
+        projects: z.array(z.string().trim().min(1).max(4096)).max(50).default([]),
+        ignore_packages: z
+          .array(
+            z
+              .string()
+              .regex(/^[@A-Za-z0-9][\w@./-]{0,213}\*?$/, 'Use a package name, or a prefix ending in *'),
+          )
+          .max(200)
+          .default([]),
+      })
+      .strict()
+      .refine((value) => value.home || value.projects.length > 0, 'Turn on home or list a project')
+      .optional(),
     maintenance: z
       .object({
         interval_hours: z.number().int().min(1).max(168).default(24),
@@ -442,6 +459,7 @@ export const configSchema = z
       ...config.policy.library.channels,
       ...config.policy.product.channels,
       ...config.policy.news.channels,
+      ...(config.policy.agent_tools?.channels ?? []),
       ...config.policy.health_channels,
     ]);
     for (const channel of used)
@@ -477,6 +495,7 @@ export function missingCredentials(config: Config): string[] {
     ...config.policy.library.channels,
     ...config.policy.news.channels,
     ...config.policy.product.channels,
+    ...(config.policy.agent_tools?.channels ?? []),
     ...config.policy.health_channels,
   ]);
   for (const channel of destinations) {
@@ -512,6 +531,10 @@ export function loadConfig(path: string): Config {
   if (config.intake?.tls_key_file)
     config.intake.tls_key_file = resolve(dirname(resolve(path)), config.intake.tls_key_file);
   for (const source of config.mitigations ?? []) source.file = resolve(dirname(resolve(path)), source.file);
+  if (config.agent_tools)
+    config.agent_tools.projects = config.agent_tools.projects.map((project) =>
+      resolve(dirname(resolve(path)), project),
+    );
   if (config.maintenance?.backup)
     config.maintenance.backup.directory = resolve(
       dirname(resolve(path)),

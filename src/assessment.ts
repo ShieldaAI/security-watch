@@ -9,6 +9,7 @@ import type {
   Evidence,
   Inventory,
   PackageClaim,
+  Rule,
   Severity,
   System,
 } from './types.js';
@@ -519,6 +520,32 @@ function targetNames(result: Assessment, system: System, articles: Evidence[]): 
 }
 
 /** The source severity is always a floor; AI-proposed priority reductions cannot suppress it. */
+/** A change to an agent tool: at once at the configured levels, else in the digest; an update is recorded. */
+function decideAgentTool(assessment: Assessment, policy: Config['policy']): Decision {
+  const { levels, channels }: Pick<Rule, 'levels' | 'channels'> = policy.agent_tools ?? {
+    levels: ['high', 'critical'],
+    channels: policy.library.channels,
+  };
+  const record = (reason: string): Decision => ({ action: 'record', channels: [], reason });
+  if (assessment.active === false) return record('Approved, removed or changed again since.');
+  if (!channels.length) return record('This category has no configured delivery channels.');
+  const selected = [...new Set(channels)];
+  if (assessment.event_id.startsWith('agent-tools-approval:'))
+    return { action: 'notify', channels: selected, reason: 'Every approval is reported.' };
+  if (levels.includes(assessment.priority))
+    return {
+      action: 'notify',
+      channels: selected,
+      reason: `Agent tool change at ${assessment.priority} priority.`,
+    };
+  if (assessment.priority === 'low') return record('An expected update; recorded only.');
+  return {
+    action: 'digest',
+    channels: selected,
+    reason: 'Agent tool change; included in the review digest.',
+  };
+}
+
 export function decide(assessment: Assessment, config: Config): Decision {
   const policy = config.policy;
   const reviewAi = policy.review_before_news_suppression ?? policy.ai_dismissals !== 'record';
@@ -528,6 +555,7 @@ export function decide(assessment: Assessment, config: Config): Decision {
       channels: policy.health_channels,
       reason: 'Monitoring health policy.',
     };
+  if (assessment.category === 'agent_tool') return decideAgentTool(assessment, policy);
   const rule = policy[assessment.category === 'malware' ? 'library' : assessment.category];
   const channels = [...new Set(rule.channels)];
   if (assessment.active === false)

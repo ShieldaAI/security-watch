@@ -127,6 +127,7 @@ function eligible(finding: Assessment): boolean {
     finding.category !== 'health' &&
     // A malicious package is removed, not shielded.
     finding.category !== 'malware' &&
+    finding.category !== 'agent_tool' &&
     finding.applicability !== 'not_affected' &&
     finding.relevance !== 'irrelevant'
   );

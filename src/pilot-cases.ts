@@ -149,12 +149,17 @@ function readCohort(
       row.revision < 1 ||
       typeof row.recorded_at !== 'number' ||
       !Number.isSafeInteger(row.recorded_at) ||
-      !['health', 'library', 'product', 'malware', 'news'].includes(String(row.category)) ||
+      !['health', 'library', 'product', 'malware', 'news', 'agent_tool'].includes(String(row.category)) ||
       ![null, 'true', 'false'].includes(row.active as string | null) ||
       ![null, 'true', 'false'].includes(row.withdrawn as string | null)
     )
       throw new PilotReportError('data');
-    if (row.category === 'health' || row.active === 'false' || row.withdrawn === 'true') {
+    if (
+      row.category === 'health' ||
+      row.category === 'agent_tool' ||
+      row.active === 'false' ||
+      row.withdrawn === 'true'
+    ) {
       if (row.recorded_at >= start) packet.excluded_revisions++;
       continue;
     }

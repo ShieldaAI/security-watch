@@ -740,7 +740,11 @@ export class SecurityWatchMcpServer {
         .findings()
         .filter(
           (finding: Assessment) =>
-            finding.active !== false && !finding.withdrawn && finding.category !== 'health',
+            finding.active !== false &&
+            !finding.withdrawn &&
+            finding.category !== 'health' &&
+            // Their names are chosen by whoever wrote the tool: not text to hand to an agent.
+            finding.category !== 'agent_tool',
         )
         .filter((finding) => finding.applicability !== 'not_affected')
         .filter((finding) => typeof args.system !== 'string' || finding.system_id === args.system)

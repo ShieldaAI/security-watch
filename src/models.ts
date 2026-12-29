@@ -894,6 +894,8 @@ export class ModelAnalyzer {
       !this.config.models.enabled ||
       !spec ||
       assessment.category === 'health' ||
+      // Names and paths from this machine are never sent to a model.
+      assessment.category === 'agent_tool' ||
       assessment.applicability === 'not_affected' ||
       assessment.withdrawn
     )

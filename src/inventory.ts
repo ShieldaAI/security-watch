@@ -803,7 +803,7 @@ export function loadInventory(path: string): Inventory {
   // as degraded monitoring until the first SBOM arrives.
   if (!systems.length)
     nameNotices.push(
-      `The SBOM folder ${parsed.sbom_directory} has no SBOM that could be imported, so nothing is watched yet. Upload one from CI (security-watch upload) or create one with: security-watch sbom --project PATH --output ${join(parsed.sbom_directory!, 'NAME.cdx.json')}`,
+      `The SBOM folder ${parsed.sbom_directory} has no SBOM that could be imported, so no software from it is watched yet. Upload one from CI (security-watch upload) or create one with: security-watch sbom --project PATH --output ${join(parsed.sbom_directory!, 'NAME.cdx.json')}`,
     );
   if (omittedWarnings) importWarnings.push(`${omittedWarnings} more import warning(s) are not shown.`);
   if (omittedNotices) nameNotices.push(`${omittedNotices} more name notice(s) are not shown.`);

@@ -144,7 +144,7 @@ const profiles = [
  * This is the operator's text, not evidence: it never changes applicability, priority or routing.
  */
 export function attachLocation(finding: Assessment, inventory: Inventory): Assessment {
-  if (finding.category === 'health') return finding;
+  if (finding.category === 'health' || finding.category === 'agent_tool') return finding;
   const system = inventory.systems.find((item) => item.id === finding.system_id);
   if (!system) return finding;
   const component = system.components.find((item) => item.id === finding.component_id);
@@ -177,7 +177,7 @@ export function attachRemediation(
   config: Config,
   now: number,
 ): Assessment {
-  if (finding.category === 'health') return finding;
+  if (finding.category === 'health' || finding.category === 'agent_tool') return finding;
   const system = inventory.systems.find((item) => item.id === finding.system_id);
   if (!system) return finding;
   const component = system.components.find((item) => item.id === finding.component_id);

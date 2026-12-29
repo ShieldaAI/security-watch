@@ -703,7 +703,7 @@ test('an SBOM folder must exist, and an inventory without one needs a system', (
   assert.equal(empty.systems.length, 0);
   assert.match(
     empty.name_notices[0],
-    /The SBOM folder \.\/sboms has no SBOM that could be imported, so nothing is watched yet/,
+    /The SBOM folder \.\/sboms has no SBOM that could be imported, so no software from it is watched yet/,
   );
   writeFileSync(join(directory, 'file'), '');
   writeFileSync(inventory, 'sbom_directory: ./file\n');
