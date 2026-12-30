@@ -20,6 +20,7 @@ import type { AddressInfo } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { parse } from 'yaml';
 import { systemFromSbom } from './inventory.js';
+import { AGENT_TOOLS_SYSTEM } from './agent-tools-watch.js';
 import type { Config } from './types.js';
 import { singleLine } from './util.js';
 
@@ -341,6 +342,10 @@ export function createIntakeHandler(
           error:
             'A system ID is 1 to 100 lower-case letters, digits, dots, hyphens or underscores, starting with a letter or digit.',
         });
+        return;
+      }
+      if (config.agent_tools && id === AGENT_TOOLS_SYSTEM) {
+        send(response, 409, { error: `The system ID ${AGENT_TOOLS_SYSTEM} is reserved by agent_tools.` });
         return;
       }
       if (!allowed(token, id)) {

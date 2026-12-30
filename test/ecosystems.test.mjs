@@ -497,7 +497,18 @@ test('cve.now normalizes multi-ecosystem records without sending non-npm stack q
       calls.push(url);
       const path = new URL(url).pathname;
       if (path === '/api/v1/entries')
-        return response({ entries: [{ id: 'CVE-2026-12345', publishedAt: timestamp }], nextCursor: null });
+        // A first scan reads the record because its listing row names the package, as published.
+        return response({
+          entries: [
+            {
+              id: 'CVE-2026-12345',
+              title: 'Library advisory',
+              product: 'friendly.bard',
+              publishedAt: timestamp,
+            },
+          ],
+          nextCursor: null,
+        });
       assert.equal(path, '/api/v1/entries/CVE-2026-12345');
       return response({
         id: 'CVE-2026-12345',

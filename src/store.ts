@@ -1035,6 +1035,10 @@ export class Store {
   getMeta(key: string): string | undefined {
     return this.#db.prepare('SELECT value FROM metadata WHERE key=?').get(key)?.value as string | undefined;
   }
+  /** @internal Runs reads and writes of metadata as one step: all of them are saved, or none. */
+  atomically<T>(fn: () => T): T {
+    return this.#transaction(fn);
+  }
   /** @internal Used by the scan and delivery workers; not part of the public API. */
   setMeta(key: string, value: string, now = Date.now()): void {
     if (!Number.isSafeInteger(now) || now < 0) throw new Error('Invalid metadata timestamp');
@@ -1080,6 +1084,7 @@ export class Store {
     // Inactive means absent from the current assessment, not remediated. Uncertain or affected
     // findings stay protected until authoritative exclusion, withdrawal, or confirmed general news.
     const resolved = `COALESCE((NOT EXISTS (SELECT 1 FROM ai_reviews review WHERE review.finding_id=f.id) AND json_type(f.payload,'$.active')='false' AND (
+      json_extract(f.payload,'$.category')='agent_tool' OR
       json_extract(f.payload,'$.applicability')='not_affected' OR json_type(f.payload,'$.withdrawn')='true' OR
       (json_extract(f.payload,'$.ai.status')='complete' AND json_extract(f.payload,'$.news_analysis.classification')='general_news' AND json_extract(f.payload,'$.news_analysis.impact')='not_applicable')
     ) AND NOT EXISTS (SELECT 1 FROM notifications pending WHERE pending.finding_id=f.id AND pending.status<>'accepted')),0)`;

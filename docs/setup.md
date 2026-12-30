@@ -1,6 +1,6 @@
 # Set up the monitor
 
-This page covers the ways to set up a Security Watch monitor, from one project to systems described by hand. The [README](../README.md#keep-watching) has the shortest path. The [configuration reference](configuration.md) lists every setting.
+This page covers the ways to set up a Security Watch monitor, from one project to systems described by hand. The [README](../README.md#run-the-monitor) has the shortest path. The [configuration reference](configuration.md) lists every setting.
 
 - [Install](#install)
 - [Get started](#get-started)
@@ -12,7 +12,7 @@ This page covers the ways to set up a Security Watch monitor, from one project t
 
 ## Install
 
-You need a computer that stays on (a small server is enough) and [Node.js](https://nodejs.org/) version 24.10.0 or newer. Run it with `npx @shieldaai/security-watch@1.6.0`, or install it:
+You need a computer that stays on (a small server is enough) and [Node.js](https://nodejs.org/) version 24.10.0 or newer. Run it with `npx @shieldaai/security-watch@1.7.0`, or install it:
 
 ```sh
 npm install --global @shieldaai/security-watch
@@ -24,7 +24,7 @@ To build and install from a source checkout:
 npm ci
 npm run check
 npm pack
-npm install --global ./shieldaai-security-watch-1.6.0.tgz
+npm install --global ./shieldaai-security-watch-1.7.0.tgz
 ```
 
 ## Get started
@@ -57,7 +57,7 @@ npm install --global ./shieldaai-security-watch-1.6.0.tgz
    security-watch start --config ./watch/security-watch.yaml --credentials-file ./watch/.env
    ```
 
-   The first scan reads the last day of cve.now records plus OSV and KEV for your packages; it usually takes a few minutes. Later scans read only what changed since the previous one. With console alerts only, `--credentials-file` can be left out.
+   The first scan reads the last day of cve.now records that name your packages or products, plus OSV and KEV for your packages; for a small project it takes two or three minutes, and the scan says how long to expect. Later scans read only what changed since the previous one. With console alerts only, `--credentials-file` can be left out.
 
 cve.now is read anonymously unless the `CVE_NOW_API_KEY` environment variable is set (the variable name is configured with `sources.cve_now_api_key_env`). The key is sent as a bearer token to cve.now only. Without it, Security Watch reads what changed in the last 7 days, which is all a monitor polling every 15 to 30 minutes needs. cve.now says keys are "coming soon".
 
@@ -153,7 +153,7 @@ intake:
 
 ```yaml
 # GitHub Actions: makes the SBOM and sends it; the job fails if the monitor refuses it
-- uses: ShieldaAI/security-watch@v1.6.0
+- uses: ShieldaAI/security-watch@v1.7.0
   with:
     system-id: my-app
     owner: Dana, platform team
@@ -163,7 +163,7 @@ intake:
 
 ```sh
 # Any other pipeline with Node.js 24 and SECURITY_WATCH_INTAKE_TOKEN set
-npx --yes @shieldaai/security-watch@1.6.0 sbom --system-id my-app --upload https://watch.example.com:8787
+npx --yes @shieldaai/security-watch@1.7.0 sbom --system-id my-app --upload https://watch.example.com:8787
 ```
 
 [Watch a project from its dependency files](sbom.md) covers the files that are read, GitLab CI, the receiver (tokens limited to some systems, TLS, Docker), other ways to deliver SBOMs, and SBOMs from Trivy, Syft, cdxgen or GitHub's dependency graph, which are accepted as they are.

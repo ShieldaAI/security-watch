@@ -1819,6 +1819,7 @@ export async function collectSources(
     lookups: checkpoints['cve_now:lookups'],
     refusedSince: Number(checkpoints['cve_now:refused_since']) || undefined,
     listing: checkpoints['cve_now:listing'],
+    skipped: checkpoints['cve_now:skipped'],
     apiKey: process.env[config.sources.cve_now_api_key_env ?? 'CVE_NOW_API_KEY']?.trim() || undefined,
     apiKeyEnv: config.sources.cve_now_api_key_env ?? 'CVE_NOW_API_KEY',
   };
@@ -1877,6 +1878,9 @@ export async function collectSources(
       result.checkpoints['cve_now:owed'] = cveNowState.nextOwed;
     if (job.source === 'cve_now' && cveNowState.nextLookups !== undefined)
       result.checkpoints['cve_now:lookups'] = cveNowState.nextLookups;
+    // Records a first scan passed over, so that later polls read them in turn.
+    if (job.source === 'cve_now' && cveNowState.nextSkipped !== undefined)
+      result.checkpoints['cve_now:skipped'] = cveNowState.nextSkipped;
     if (job.source === 'github:reviewed' || job.source === 'github:malware') {
       const state = githubUnreadable[job.source === 'github:reviewed' ? 'reviewed' : 'malware'];
       if (state.nextPending !== undefined) result.checkpoints[`${job.source}:unreadable`] = state.nextPending;

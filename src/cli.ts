@@ -19,6 +19,7 @@ import { z } from 'zod';
 import { loadConfig, parseConfig, missingCredentials } from './config.js';
 import { formatScanReport } from './scan-text.js';
 import { keepComponentIds, loadInventory } from './inventory.js';
+import { firstScanMinutes } from './cve-now.js';
 import {
   checkAdvisory,
   checkChange,
@@ -28,6 +29,7 @@ import {
   formatChangeReport,
   formatCheckReport,
   failsAt,
+  findingLine,
   type CheckFinding,
   type PackageQuery,
 } from './check.js';
@@ -43,13 +45,84 @@ import { refreshCoverage } from './coverage.js';
 import { Store, readPilotReport } from './store.js';
 import { PilotReportError } from './pilot-report.js';
 import { runScan, readFixture, healthFinding } from './engine.js';
+import {
+  AGENT_TOOLS_SYSTEM,
+  approveAgentTools,
+  formatAgentTools,
+  maliciousExtensions,
+  readConfigured,
+  changesSinceApproval,
+  toolPackages,
+  watchAgentTools,
+  withSavedAgentTools,
+} from './agent-tools-watch.js';
+import { renderStatusPage, statusPageErrors, updateStatusPage, writeStatusPage } from './status-page.js';
 import { deliverPending, slackProblem, smtpProblem } from './delivery.js';
 import { safeHttp, validateDestination } from './http.js';
 
 /** The inventory as it is now, with the component identifiers the last scan gave its findings. */
-function currentInventory(path: string, store: Store): Inventory {
+function currentInventory(config: Config, store: Store): Inventory {
   const baseline = store.getMeta('inventory:baseline');
-  return keepComponentIds(loadInventory(path), baseline ? (JSON.parse(baseline) as Inventory) : undefined);
+  return keepComponentIds(
+    config.agent_tools
+      ? withSavedAgentTools(loadInventory(config.inventory), store)
+      : loadInventory(config.inventory),
+    baseline ? (JSON.parse(baseline) as Inventory) : undefined,
+  );
+}
+
+const openAgentFindings = (store: Store): Assessment[] =>
+  store.findings().filter((item) => item.category === 'agent_tool' && item.active !== false);
+
+/** What the last scan said about agent tools it could not compare, for a scan that does not read them. */
+function lastAgentProblems(store: Store) {
+  const last = JSON.parse(store.getMeta('last_scan') ?? '{}') as {
+    errors?: { source: string; message: string }[];
+    notices?: string[];
+  };
+  return {
+    errors: (last.errors ?? []).filter((error) => error.source === 'agent-tools'),
+    notices: (last.notices ?? []).filter((notice) => notice.startsWith('Agent tools:')),
+  };
+}
+
+/** The inventory for one scan and, with `agent_tools`, what changed in the agent tools on this machine. */
+async function scanInputs(
+  config: Config,
+  store: Store,
+  options: { persist?: boolean; signal?: AbortSignal; inventory?: Inventory } = {},
+): Promise<Pick<Parameters<typeof runScan>[0], 'inventory' | 'agentTools'>> {
+  const inventory = options.inventory ?? loadInventory(config.inventory);
+  if (!config.agent_tools) return { inventory };
+  try {
+    const watched = await watchAgentTools({
+      config,
+      inventory,
+      store,
+      http: safeHttp,
+      persist: options.persist ?? true,
+      ...(options.signal ? { signal: options.signal } : {}),
+    });
+    return { inventory: watched.inventory, agentTools: watched };
+  } catch (error) {
+    if (options.signal?.aborted) throw error;
+    // The rest of the monitoring goes on; the scan is degraded and says why.
+    const message = `Agent tools could not be compared: ${error instanceof Error ? error.message : 'unknown error'}.`;
+    let known = inventory;
+    try {
+      known = withSavedAgentTools(inventory, store);
+    } catch {
+      // The reserved system ID is taken: the message above says so.
+    }
+    return {
+      inventory: known,
+      agentTools: {
+        findings: openAgentFindings(store),
+        errors: [{ source: 'agent-tools', message }],
+        notices: [],
+      },
+    };
+  }
 }
 
 /** Whether the heartbeat would refuse this address. */
@@ -84,14 +157,25 @@ const pilotCommands = new Set([
   'pilot-response-template',
 ]);
 /**
- * The first scan of a new database reads a day of recent advisories at a polite pace.
- * Say so on the error stream, so a silent terminal is not mistaken for a hang.
+ * The first scan of a new database looks up the inventory's npm packages and reads the last day of
+ * advisories that name the inventory, at a polite pace. Say how long that takes on the error
+ * stream, so a silent terminal is not mistaken for a hang.
  */
-function firstScanNotice(config: Config, store: Store, offline: boolean): void {
+function firstScanNotice(config: Config, store: Store, offline: boolean, inventory?: Inventory): void {
   if (offline || !config.sources.cve_now || store.checkpoints().cve_now !== undefined) return;
+  let minutes: number | undefined;
+  try {
+    minutes = firstScanMinutes(inventory ?? loadInventory(config.inventory));
+  } catch {
+    // The scan itself reports an inventory it cannot read.
+  }
   console.error(
-    'First scan: reading the last day of new advisories from cve.now, about one request a second. ' +
-      'This usually takes a few minutes; later scans read only what changed and take less. ' +
+    'First scan: looking up your packages and reading the last day of advisories that name them ' +
+      'from cve.now, under two requests a second. ' +
+      (minutes === undefined
+        ? 'This usually takes a few minutes'
+        : `For this inventory that takes up to about ${minutes} minute${minutes === 1 ? '' : 's'}`) +
+      '; later scans read only what changed. ' +
       'A dry run saves nothing, so the next scan starts from the beginning again.',
   );
 }
@@ -108,10 +192,11 @@ Check a project now (no setup, stores nothing):
   security-watch check --sbom FILE.json
   security-watch check --package npm:lodash@4.17.21 [--package pypi:requests@2.31.0 ...]
   security-watch check [PROJECT] --advisory CVE-2021-44906
+  security-watch agents [--project PATH ...] [--offline] [--json]   skills, plugins, MCP servers, hooks
   security-watch mcp [PROJECT]                     MCP server on stdio, for AI agents
 
 Keep watching (a monitor with its own config and database):
-  security-watch init [--directory PATH] [--yes] [--project PATH ...] [--systems nodejs,python]
+  security-watch init [--directory PATH] [--yes] [--project PATH ...] [--agent-tools] [--systems nodejs,python]
     [--libraries PATH --ecosystem php] [--vendor-feeds nodejs,python,php] [--heartbeat]
     [--provider NAME --model ID] [--endpoint URL] [--allow-private-endpoint]
     [--poll-minutes 30] [--lookback-minutes 40]
@@ -145,6 +230,8 @@ Findings:
   security-watch acknowledge FINDING_ID [--revision N]
   security-watch suppress FINDING_ID --hours 24 --reason TEXT
   security-watch retry DELIVERY_ID                 verify receipt before retrying an unknown delivery
+  security-watch page --output FILE.html           the findings and monitoring state as one web page
+  security-watch agents approve ID [ID ...] | --all   accept changed agent tools as the last scan saw them
   security-watch shield-candidates [--all] [--unmitigated] [--omit-location] [--output NEW.json]
   security-watch vex [--system ID] [--include-not-affected] [--omit-mitigations] [--author TEXT] [--output NEW.json]
 
@@ -265,6 +352,8 @@ function argumentsFromCommandLine() {
       securitycontext: { type: 'boolean' },
       'fail-on': { type: 'string' },
       json: { type: 'boolean' },
+      offline: { type: 'boolean' },
+      'agent-tools': { type: 'boolean' },
     },
   });
 }
@@ -301,6 +390,7 @@ function doctorText(
     import_warnings: string[];
     name_notices: string[];
     notification_routes: Record<string, string[]>;
+    agent_tools?: number;
   },
   context: { config: string; options: string; missingRequired: string[]; sources: Config['sources'] },
 ): string {
@@ -325,6 +415,7 @@ function doctorText(
     `Inventory: ${report.systems} system(s), ${report.components} component(s)${
       report.ecosystems.length ? ` (${report.ecosystems.join(', ')})` : ''
     }`,
+    ...(report.agent_tools === undefined ? [] : [`Agent tools: ${report.agent_tools} found on this machine`]),
     `Sources: ${enabled.length ? enabled.join(', ') : 'none'}`,
     `Alerts: ${
       byChannel.size
@@ -558,6 +649,13 @@ function intakeProblems(config: Config): string[] {
     if (file && !existsSync(file)) problems.push(`intake: ${file} does not exist.`);
   return problems;
 }
+/** The folder of a project named by its folder or by one of its files. */
+const projectFolder = (project: string) => {
+  const path = resolve(project);
+  // One that does not exist is reported by the reader, by its name.
+  return existsSync(path) && !statSync(path).isDirectory() ? dirname(path) : path;
+};
+
 async function initialize(): Promise<void> {
   const directory = resolve(values.directory ?? '.');
   const configPath = resolve(directory, 'security-watch.yaml'),
@@ -645,6 +743,7 @@ async function initialize(): Promise<void> {
       prompt.close();
     }
   }
+  const agentToolsOnly = Boolean(values['agent-tools'] && !sbomFiles.length && !libraries && !systems);
   const channels =
     notificationChoice === 'none'
       ? []
@@ -670,6 +769,14 @@ async function initialize(): Promise<void> {
       epss: true,
       vendor_feeds: values['vendor-feeds']?.split(',').map((name) => name.trim()) ?? [],
     },
+    ...(values['agent-tools']
+      ? {
+          agent_tools: {
+            home: true,
+            projects: (values.project ?? []).map((project) => projectFolder(project)),
+          },
+        }
+      : {}),
     ...(values.heartbeat ? { monitoring: { heartbeat_url_env: 'HEARTBEAT_URL' } } : {}),
     models:
       provider === 'none'
@@ -722,7 +829,7 @@ async function initialize(): Promise<void> {
   writeFileSync(
     inventoryPath,
     stringify(
-      sbomFiles.length
+      sbomFiles.length || agentToolsOnly
         ? { sbom_directory: './sboms', systems: systems ?? [] }
         : {
             systems: systems ?? [
@@ -751,6 +858,11 @@ async function initialize(): Promise<void> {
     ),
     { flag: 'wx', mode: 0o600 },
   );
+  if (agentToolsOnly) mkdirSync(resolve(directory, 'sboms'), { recursive: true });
+  if (values['agent-tools'])
+    console.log(
+      'Agent tools: skills, plugins, MCP servers, hooks and editor extensions of this user are watched. The first scan records what is there without a review; later changes alert. Names and versions of the npm and PyPI packages that agents start go to OSV and cve.now (and npm or PyPI for unpinned ones), and editor extension IDs to OSV. Nothing else about them leaves this machine.',
+    );
   if (sbomFiles.length) {
     for (const { id, project, path } of sbomFiles) {
       const destination = resolve(directory, 'sboms', `${id}.cdx.json`);
@@ -875,6 +987,124 @@ async function runCheck(): Promise<void> {
   process.exitCode = fails ? 1 : degraded ? 2 : 0;
 }
 
+/** `agents`: what AI agents on this machine can load, what changed, and what is known to be bad. */
+async function runAgents(): Promise<void> {
+  const [, action, ...ids] = positionals;
+  const path = resolve(values.config ?? 'security-watch.yaml');
+  const configured = values.config || existsSync(path);
+  if (configured && values['credentials-file']) loadEnvFile(resolve(values['credentials-file']));
+  const config = configured ? loadConfig(path) : undefined;
+  if (values.config && !config?.agent_tools)
+    throw new Error(`${path} has no agent_tools section; add one to compare with what was approved.`);
+  if (action !== undefined) {
+    if (action !== 'approve') throw new Error('Use agents, or agents approve ID.');
+    if (Boolean(values.all) === Boolean(ids.length))
+      throw new Error('Name the changes to approve, or --all; security-watch agents lists them.');
+    if (!config?.agent_tools || !existsSync(config.database))
+      throw new Error(
+        'Approving needs a monitor: run it where its security-watch.yaml is, or pass --config.',
+      );
+    const store = new Store(config.database, { migrate: false });
+    try {
+      const settings = config.agent_tools;
+      const accepted = values.all
+        ? approveAgentTools(
+            store,
+            'all',
+            Date.now(),
+            changesSinceApproval(store, (key) => readConfigured(settings, key)).changes,
+          )
+        : approveAgentTools(store, ids);
+      if (values.json) output(accepted);
+      else
+        console.log(
+          accepted.length
+            ? `Approved ${accepted.length}: ${accepted.map((change) => `${change.name} (${change.id})`).join(', ')}. The next scan reports the approval and closes the findings.`
+            : 'Nothing was waiting for approval.',
+        );
+    } finally {
+      store.close();
+    }
+    return;
+  }
+  if (values.all) throw new Error('--all belongs to agents approve.');
+  const settings = config?.agent_tools ?? { home: true, projects: [], ignore_packages: [] };
+  const scope = {
+    ...settings,
+    projects: [...settings.projects, ...(values.project ?? []).map((project) => projectFolder(project))],
+  };
+  const store =
+    config?.agent_tools && !values.project && existsSync(config.database)
+      ? new Store(config.database, { readOnly: true })
+      : undefined;
+  let reading;
+  let changes;
+  try {
+    ({ reading, changes } = changesSinceApproval(store, (key) => readConfigured(scope, key)));
+  } finally {
+    store?.close();
+  }
+  const { tools } = reading;
+  const notices = [...reading.notices, ...reading.unreadable.map((item) => item.message)];
+  const problems: string[] = [];
+  let incomplete = reading.unreadable.length > 0;
+  let bad = Boolean(changes?.some((change) => ['high', 'critical'].includes(change.priority)));
+  if (!reading.roots) notices.push('No agent folder was found in the home folder of this user.');
+  let checked = 'Not checked for known problems (--offline).';
+  let packages = 0;
+  if (!values.offline) {
+    const found = await toolPackages(tools, { http: safeHttp, ignore: settings.ignore_packages });
+    notices.push(...found.notices);
+    packages = found.components.length;
+    if (packages) {
+      const report = await checkPackages(
+        found.components.map(({ ecosystem, name, version }) => ({
+          ecosystem,
+          name,
+          ...(version ? { version } : {}),
+        })),
+      );
+      incomplete ||= report.degraded;
+      notices.push(...report.errors);
+      bad ||= report.findings.some((item) => failsAt(item, 'high'));
+      problems.push(...report.findings.map((item) => findingLine(item, 'packages')));
+    }
+    try {
+      for (const item of await maliciousExtensions(tools, safeHttp)) {
+        bad = true;
+        problems.push(
+          `[critical] Editor extension ${item.name} ${item.version ?? ''} is listed as malware: https://osv.dev/vulnerability/${item.advisory}`,
+        );
+      }
+    } catch {
+      incomplete = true;
+      notices.push('OSV could not be asked about editor extensions.');
+    }
+    checked = `Checked with OSV and CISA KEV: ${packages} package(s) that agents start, and ${tools.filter((tool) => tool.kind === 'extension').length} editor extension(s) against the malware list. Skills and plugins have no such list.`;
+  }
+  if (values.json)
+    output({
+      tools: tools.map(({ files, runs, settings: names, digest: _digest, key: _key, ...tool }) => ({
+        ...tool,
+        files: Object.keys(files).length,
+        runs: Object.keys(runs),
+        settings: Object.keys(names),
+      })),
+      ...(changes ? { changes: changes.map(({ keys: _keys, ...change }) => change) } : {}),
+      problems,
+      notices,
+      complete: !incomplete,
+    });
+  else
+    console.log(
+      formatAgentTools({ tools, ...(changes ? { changes } : {}), problems, notices, checked }) +
+        (changes
+          ? ''
+          : '\nTo be told when any of this changes: security-watch init --directory ./watch --agent-tools'),
+    );
+  process.exitCode = bad ? 1 : incomplete ? 2 : 0;
+}
+
 async function main(): Promise<void> {
   if (values.version) {
     console.log(VERSION);
@@ -897,6 +1127,8 @@ async function main(): Promise<void> {
       'fail-on',
       'json',
     ],
+    page: ['config', 'output'],
+    agents: ['config', 'project', 'offline', 'all', 'json'],
     mcp: [],
     sbom: [
       'project',
@@ -918,6 +1150,7 @@ async function main(): Promise<void> {
     upload: ['input', 'url', 'system-id', 'token-env', 'allow-http'],
     intake: ['config'],
     init: [
+      'agent-tools',
       'project',
       'production',
       'directory',
@@ -989,9 +1222,14 @@ async function main(): Promise<void> {
     'check',
     'mcp',
   ].includes(command);
-  if (positionals.length > (needsId ? 2 : 1)) throw new Error('Unexpected positional arguments. Use --help.');
+  if (command !== 'agents' && positionals.length > (needsId ? 2 : 1))
+    throw new Error('Unexpected positional arguments. Use --help.');
   if (command === 'check') {
     await runCheck();
+    return;
+  }
+  if (command === 'agents') {
+    await runAgents();
     return;
   }
   if (command === 'mcp') {
@@ -1190,7 +1428,11 @@ async function main(): Promise<void> {
       product: config.policy.product.channels,
       news: config.policy.news.channels,
       health: config.policy.health_channels,
+      ...(config.agent_tools
+        ? { agent_tools: (config.policy.agent_tools ?? config.policy.library).channels }
+        : {}),
     };
+    const agentTools = config.agent_tools ? readConfigured(config.agent_tools, 'doctor') : undefined;
     const enabledChannels = [...new Set(Object.values(routes).flat())];
     const smtp = config.notifications.email
       ? process.env[config.notifications.email.smtp_url_env]
@@ -1252,6 +1494,15 @@ async function main(): Promise<void> {
         : []),
       ...intakeProblems(config),
       ...mitigationProblems,
+      ...(agentTools && !agentTools.roots
+        ? ['agent_tools: no agent folder was found in the home folder of this user.']
+        : []),
+      ...(agentTools?.unreadable.map((item) => `agent_tools: ${item.message}`) ?? []),
+      ...(config.agent_tools && inventory.systems.some((system) => system.id === AGENT_TOOLS_SYSTEM)
+        ? [
+            `The system ID ${AGENT_TOOLS_SYSTEM} is reserved while agent_tools is configured; rename that system.`,
+          ]
+        : []),
       // The heartbeat refuses such an address on every ping.
       ...(heartbeat && heartbeatProblem(heartbeat, config.monitoring!.allow_private_endpoint)
         ? [`${config.monitoring!.heartbeat_url_env}: the external heartbeat address cannot be used.`]
@@ -1297,6 +1548,7 @@ async function main(): Promise<void> {
       notification_routes: routes,
       notification_channels: enabledChannels,
       ...(mitigations.length ? { mitigations } : {}),
+      ...(agentTools ? { agent_tools: agentTools.tools.length } : {}),
       ecosystems: [
         ...new Set(
           inventory.systems.flatMap((system) => system.components.map((component) => component.ecosystem)),
@@ -1383,6 +1635,7 @@ async function main(): Promise<void> {
     'shield-candidates',
     'vex',
     'status',
+    'page',
     'coverage',
     'inventory-drift',
     'deliveries',
@@ -1410,6 +1663,7 @@ async function main(): Promise<void> {
       'shield-candidates',
       'vex',
       'status',
+      'page',
       'coverage',
       'inventory-drift',
       'deliveries',
@@ -1520,7 +1774,7 @@ async function main(): Promise<void> {
         throw new Error('--author must be one line of at most 200 characters');
       // The packages and their versions come from the inventory as it is now, with the component
       // identifiers the last scan gave the findings.
-      const inventory = currentInventory(config.inventory, store);
+      const inventory = currentInventory(config, store);
       if (values.system !== undefined && !inventory.systems.some((system) => system.id === values.system))
         throw new Error(`No system ${values.system} in the inventory`);
       const ages = maxAges(config.mitigations);
@@ -1572,7 +1826,7 @@ async function main(): Promise<void> {
       // The inventory as it is now gives package versions; a stored location is the fallback.
       let inventory;
       try {
-        inventory = currentInventory(config.inventory, store);
+        inventory = currentInventory(config, store);
       } catch {
         inventory = undefined;
       }
@@ -1614,6 +1868,13 @@ async function main(): Promise<void> {
       const report = checkHealth(store, config, Date.now(), !values['scan-only']);
       output(report);
       if (!report.ok) process.exitCode = 2;
+      return;
+    }
+    if (command === 'page') {
+      const file = values.output;
+      if (!file || !/\.html?$/i.test(file)) throw new Error('Name the page: --output FILE.html');
+      writeStatusPage(resolve(file), renderStatusPage(store, config));
+      console.log(`Wrote ${file}. It lists the weaknesses of your systems: keep it behind a login.`);
       return;
     }
     if (command === 'status') {
@@ -1768,10 +2029,20 @@ async function main(): Promise<void> {
         delivery.failed += result.failed;
         delivery.unknown += result.unknown;
       };
-      firstScanNotice(config, store, Boolean(values.fixture));
+      firstScanNotice(config, store, Boolean(values.fixture), inventory);
+      const inputs = values.fixture
+        ? {
+            inventory: config.agent_tools && !dry ? withSavedAgentTools(inventory, store) : inventory,
+            // A fixture scan does not read this machine; what is open stays as it is.
+            ...(config.agent_tools && !dry
+              ? { agentTools: { findings: openAgentFindings(store), ...lastAgentProblems(store) } }
+              : {}),
+          }
+        : await scanInputs(config, store, { inventory, persist: !dry });
       const report = await runScan({
         config,
-        inventory,
+        ...inputs,
+        ...(dry || values.fixture ? {} : { problems: statusPageErrors(store, config) }),
         store,
         // A fixture stands for what the sources answer now: its records count as read now, so that a
         // preview does not turn into "unknown" as the file ages.
@@ -1801,6 +2072,13 @@ async function main(): Promise<void> {
           note: 'Rate-limited retries and future digest jobs remain queued. Run start to keep delivering them.',
         });
         if (delivery.failed || delivery.unknown) process.exitCode = 2;
+      }
+      if (!dry && !values.fixture) {
+        const problem = updateStatusPage(store, config);
+        if (problem) {
+          console.error(problem);
+          process.exitCode = 2;
+        }
       }
       if (report.degraded) process.exitCode = 2;
       return;
@@ -1873,7 +2151,8 @@ async function main(): Promise<void> {
             try {
               const report = await runScan({
                 config,
-                inventory: loadInventory(config.inventory),
+                ...(await scanInputs(config, store, { signal: controller.signal })),
+                problems: statusPageErrors(store, config),
                 store,
                 signal: controller.signal,
               });
@@ -1907,6 +2186,14 @@ async function main(): Promise<void> {
               console.error('Worker cannot persist monitoring state; stopping.');
               process.exitCode = 1;
               stop = true;
+            })
+            .then(() => {
+              if (controller.signal.aborted) return;
+              const problem = updateStatusPage(store, config);
+              if (problem) console.error(problem);
+            })
+            .catch(() => {
+              console.error('The status page could not be written.');
             })
             .finally(() => {
               scanning = undefined;

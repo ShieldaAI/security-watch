@@ -171,8 +171,9 @@ test('a listed record that keeps failing with HTTP 503 is asked for again for th
     assert.match(result.errors[0].message, /1 advisory detail request\(s\) failed/, `${hours} h`);
     assert.equal(result.checkpoints.cve_now, iso(NOW + hours * HOUR), `${hours} h: the checkpoint moves`);
   }
-  // Once the checkpoint has moved on, only the unread record and the poll's new one are asked for.
-  assert.equal(polls[3].asked.length, 2);
+  // Once the checkpoint has moved on, only the unread record and the poll's new one are asked for
+  // (the unread one twice: a request that got no answer is sent once more at the end of the poll).
+  assert.equal(new Set(polls[3].asked).size, 2);
   assert.ok(polls[3].asked.includes('CVE-2026-81005'));
   assert.match(
     polls[4].result.errors[0].message,

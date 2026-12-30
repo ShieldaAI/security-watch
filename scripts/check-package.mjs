@@ -1,4 +1,5 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { createServer } from 'node:http';
 import { mkdtempSync, readFileSync, writeFileSync, rmSync, mkdirSync, statSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,6 +12,48 @@ function run(args, cwd = temp) {
   const result = spawnSync(process.execPath, args, { cwd, encoding: 'utf8' });
   if (result.status !== 0) throw new Error(result.stderr || result.stdout || 'Package check failed');
   return result.stdout;
+}
+/**
+ * Installs the packed file the way users get it: from a registry. npm follows a package's
+ * npm-shrinkwrap.json only when the registry says it has one, never for a tarball on disk, where it
+ * takes the newest sub-dependencies instead. Only this package's scope is served here; every
+ * dependency comes from the configured registry.
+ */
+async function installFromRegistry(packed, tarball, cwd) {
+  const server = createServer((request, response) => {
+    if (request.url?.endsWith('.tgz')) return void response.end(readFileSync(tarball));
+    const { dependencies, bin, engines } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+    const dist = {
+      integrity: packed.integrity,
+      shasum: packed.shasum,
+      tarball: `http://127.0.0.1:${server.address().port}/package.tgz`,
+    };
+    const { name, version } = packed;
+    response.setHeader('content-type', 'application/json');
+    response.end(
+      JSON.stringify({
+        name,
+        'dist-tags': { latest: version },
+        versions: { [version]: { name, version, dependencies, bin, engines, dist, _hasShrinkwrap: true } },
+      }),
+    );
+  });
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  try {
+    const registry = `--@shieldaai:registry=http://127.0.0.1:${server.address().port}/`;
+    const args = ['install', '--ignore-scripts', '--no-audit', '--no-fund', registry];
+    // A cache of its own: the same version may be cached from an earlier build with other content.
+    args.push('--cache', join(temp, 'npm-cache'), `${packed.name}@${packed.version}`);
+    // Not spawnSync: this process has to answer npm's requests meanwhile.
+    const child = spawn(process.execPath, [npmCli, ...args], { cwd, stdio: ['ignore', 'ignore', 'pipe'] });
+    let errors = '';
+    child.stderr.on('data', (chunk) => (errors += chunk));
+    const status = await new Promise((done, reject) => child.on('error', reject).on('close', done));
+    if (status !== 0) throw new Error(errors || 'Installing the packed package failed');
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
 }
 // The published package carries npm-shrinkwrap.json (prepack writes it); --ignore-scripts skips
 // prepack, so it is written here the same way and removed afterwards.
@@ -34,6 +77,10 @@ try {
     'dist/index.js',
     'dist/index.d.ts',
     'dist/sbom.js',
+    'dist/agent-tools.js',
+    'dist/agent-tools-watch.js',
+    'dist/config-text.js',
+    'dist/status-page.js',
     'dist/manifests.js',
     'dist/intake.js',
     'dist/upload.js',
@@ -72,10 +119,7 @@ try {
   const consumer = join(temp, 'consumer');
   mkdirSync(consumer);
   writeFileSync(join(consumer, 'package.json'), JSON.stringify({ private: true, type: 'module' }));
-  run(
-    [npmCli, 'install', '--ignore-scripts', '--no-audit', '--no-fund', join(temp, packed.filename)],
-    consumer,
-  );
+  await installFromRegistry(packed, join(temp, packed.filename), consumer);
   const cli = join(consumer, 'node_modules/@shieldaai/security-watch/dist/cli.js');
   if (run([cli, '--version'], consumer).trim() !== packed.version)
     throw new Error('CLI version does not match the packed package');

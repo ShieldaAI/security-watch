@@ -289,12 +289,26 @@ test('a checkpoint ahead of the clock is treated like a new installation, not as
     inventory(),
     sources(),
     { cve_now: iso(NOW + 3 * HOUR) },
-    service(state, { listing: () => [{ id: 'CVE-2026-64001', publishedAt: iso(NOW - 20 * HOUR) }] }),
+    service(state, {
+      listing: () => [
+        { id: 'CVE-2026-64001', title: 'Alpha prototype pollution', publishedAt: iso(NOW - 20 * HOUR) },
+        {
+          id: 'CVE-2026-64002',
+          title: 'Zephyr kernel overflow',
+          product: 'zephyr',
+          publishedAt: iso(NOW - 20 * HOUR),
+        },
+      ],
+    }),
     NOW,
     [],
   );
   assert.deepEqual(result.errors, []);
   assert.deepEqual(state.details, ['CVE-2026-64001'], 'one day back is read');
+  // Like a new installation, it leaves the record whose row names nothing in the inventory for later.
+  assert.deepEqual(JSON.parse(result.checkpoints['cve_now:skipped']), [
+    ['CVE-2026-64002', NOW - 20 * HOUR, 0],
+  ]);
   assert.equal(result.checkpoints.cve_now, iso(NOW));
 });
 

@@ -2,7 +2,7 @@ import type { ModelProvider, OutputFormat } from './providers.js';
 import type { Ecosystem } from './ecosystems.js';
 import type { MitigationSource, MitigationStatus } from './mitigations.js';
 export type Severity = 'unknown' | 'low' | 'medium' | 'high' | 'critical';
-export type Category = 'library' | 'product' | 'news' | 'malware' | 'health';
+export type Category = 'library' | 'product' | 'news' | 'malware' | 'health' | 'agent_tool';
 export type Applicability = 'affected' | 'not_affected' | 'unknown' | 'conflicting' | 'relevant';
 export type Channel = 'slack' | 'email' | 'console';
 export interface Provenance {
@@ -265,6 +265,8 @@ export interface Config {
     library: Rule;
     product: Rule;
     news: Rule;
+    /** Changed agent tools. Default: high and critical at once, to the library channels. */
+    agent_tools?: Rule;
     urgent_unknown: boolean;
     exploited_override: boolean;
     malware_override: boolean;
@@ -307,6 +309,17 @@ export interface Config {
    * format). Shown in alerts and `shield-candidates`; never changes applicability, priority or routing.
    */
   mitigations?: MitigationSource[];
+  /** An HTML file rewritten after every scan, to put on an internal web server. */
+  status_page?: { file: string };
+  /** Watch the skills, plugins, MCP servers, hooks and editor extensions of AI agents on this machine. */
+  agent_tools?: {
+    /** Read the home folder of the user the monitor runs as. */
+    home: boolean;
+    /** Project folders whose agent configuration is read too. */
+    projects: string[];
+    /** Packages never looked up, by name or by a prefix ending in `*`, such as `@acme/*`. */
+    ignore_packages: string[];
+  };
   maintenance?: {
     interval_hours: number;
     retention?: {

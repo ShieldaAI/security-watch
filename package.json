@@ -1,6 +1,6 @@
 {
   "name": "@shieldaai/security-watch",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "Self-hosted security alerts for the software you run: reads your lockfiles (npm, Python, Go, Rust, Java and 7 more ecosystems) or any SBOM, watches new advisories and security news, and alerts you on Slack or email.",
   "mcpName": "io.github.ShieldaAI/security-watch",
   "type": "module",
@@ -53,9 +53,9 @@
     "@renovatebot/pep440": "6.0.0",
     "fast-xml-parser": "5.12.1",
     "ipaddr.js": "2.5.0",
-    "nodemailer": "10.6.1",
+    "nodemailer": "10.6.11",
     "parse5": "8.1.1",
-    "semver": "7.8.5",
+    "semver": "7.8.6",
     "yaml": "2.9.1",
     "zod": "4.6.7"
   },

@@ -151,7 +151,13 @@ test('single transient failures do not flip exclusions or send alerts', async ()
       if (pathname === '/api/v1/entries')
         return json({
           entries:
-            poll === 0 ? Object.keys(records).map((id) => ({ id, publishedAt: iso(now - 600_000) })) : [],
+            poll === 0
+              ? Object.keys(records).map((id) => ({
+                  id,
+                  title: records[id].title,
+                  publishedAt: iso(now - 600_000),
+                }))
+              : [],
         });
       const id = decodeURIComponent(pathname.split('/').pop());
       if (failures[poll] === `detail:${id}`) return failing(503);
