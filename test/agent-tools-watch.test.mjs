@@ -371,8 +371,10 @@ test('packages of servers join the inventory; unpinned ones as their newest rele
       config: configOf({ sources: { ...offline, osv: true }, agent_tools: { ignore_packages: ['@acme/*'] } }),
       http: async (url) => {
         asked.push(url);
-        if (url.includes('registry.npmjs.org/@scope')) return json({ version: '3.1.0' });
-        if (url.includes('pypi.org')) return json({ info: { version: '2.0' } });
+        const { hostname, pathname } = new URL(url);
+        if (hostname === 'registry.npmjs.org' && pathname === '/%40scope%2Fnewest/latest')
+          return json({ version: '3.1.0' });
+        if (hostname === 'pypi.org') return json({ info: { version: '2.0' } });
         if (asked.length > 20) throw new Error('offline');
         return json({}, 404);
       },

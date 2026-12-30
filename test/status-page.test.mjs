@@ -147,7 +147,7 @@ test('the policy of the page allows its own script and style only, and the scrip
   const policy = /Content-Security-Policy" content="([^"]+)"/.exec(page)[1];
   const hashOf = (text) => `'sha256-${createHash('sha256').update(text).digest('base64')}'`;
   const [, style] = /<style>([\s\S]*?)<\/style>/.exec(page);
-  const [, script] = /<script>([\s\S]*?)<\/script>/.exec(page);
+  const script = page.split('<script>')[1].split('</script>')[0];
   assert.equal(
     policy,
     `default-src 'none'; style-src ${hashOf(style)}; script-src ${hashOf(script)}; base-uri 'none'; form-action 'none'`,

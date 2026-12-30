@@ -315,7 +315,7 @@ async function newestRelease(item: AgentToolPackage, http: HttpClient): Promise<
   if (item.unresolved) return undefined;
   const url =
     item.ecosystem === 'npm'
-      ? `https://registry.npmjs.org/${item.name.replace('/', '%2f')}/${encodeURIComponent(item.tag ?? 'latest')}`
+      ? `https://registry.npmjs.org/${encodeURIComponent(item.name)}/${encodeURIComponent(item.tag ?? 'latest')}`
       : `https://pypi.org/pypi/${encodeURIComponent(item.name)}/json`;
   const response = await http(url, {
     headers: { accept: 'application/json' },
