@@ -65,6 +65,13 @@ affected at `high` or above, and 2 when the check is incomplete. It can also che
 branch changed (`--base origin/main...`), one package, one advisory or an SBOM
 ([one-off checks](docs/agents.md)).
 
+To give a coding agent only the instructions for these checks, without the plugin, use the separate
+[skills](https://github.com/vercel-labs/skills) command:
+
+```sh
+npx skills add ShieldaAI/security-watch --skill security-watch
+```
+
 ## Run the monitor
 
 `start` runs the monitor, which keeps checking on a schedule (every 30 minutes in the setup `init`

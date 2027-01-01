@@ -1,0 +1,13 @@
+{
+  "$schema": "https://context7.com/schema/context7.json",
+  "projectTitle": "Security Watch",
+  "description": "Self-hosted vulnerability monitoring: matches lockfiles, SBOMs and a list of systems with OSV, CISA KEV and security news, and alerts on Slack or email. Includes a one-off dependency check and an MCP server.",
+  "excludeFolders": ["docs/validation", "docs/vendor", "evals", "scripts", "test", ".agents"],
+  "excludeFiles": ["CHANGELOG.md"],
+  "rules": [
+    "To check a project's dependencies once, run: npx @shieldaai/security-watch check",
+    "To check only what a branch changed, run: npx @shieldaai/security-watch check --base origin/main...",
+    "An exit code of 2 means the check is incomplete. Do not report it as clean.",
+    "Security Watch does not patch systems or open pull requests."
+  ]
+}
