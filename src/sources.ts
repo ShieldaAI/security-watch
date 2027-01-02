@@ -38,6 +38,7 @@ import {
   SourceItemFailures,
   sourceCanceled,
   throwSourceFailure,
+  unanswered,
 } from './source-error.js';
 
 const OSV = 'https://api.osv.dev/v1';
@@ -46,6 +47,9 @@ const KEV = 'https://raw.githubusercontent.com/cisagov/kev-data/develop/known_ex
 const HACKER_NEWS = 'https://feeds.feedburner.com/TheHackersNews';
 const MAX_PAGES = 50;
 const MAX_ADVISORIES = 5_000;
+const MAX_OSV_FAILURES = 8;
+/** OSV record requests that got no answer and are sent once more at the end of a scan. */
+const OSV_RETRIES = 4;
 const MAX_FEED_ENTRIES = 500;
 const LATE_ENTRY_DAYS = 7;
 const HOUR = 3_600_000;
@@ -451,6 +455,24 @@ async function osv(
     throw new SourceError('OSV inventory exceeds the 10,000 unique package queries limit.');
   const results: Evidence[] = [];
   const invalid = new SourceItemFailures();
+  // Without the package queries nothing is known, so one that gets no answer is sent again at once.
+  // Once per scan: a second one without an answer is an outage.
+  let queryRetried = false;
+  const queryBatch = async (body: string): Promise<unknown> => {
+    const send = () =>
+      json(http, `${OSV}/querybatch`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body,
+      });
+    try {
+      return await send();
+    } catch (error) {
+      if (queryRetried || !unanswered(error)) throw error;
+      queryRetried = true;
+      return send();
+    }
+  };
   try {
     const matched = new Map<string, OsvQuery[]>();
     for (let offset = 0; offset < queries.length; offset += 100) {
@@ -465,13 +487,7 @@ async function osv(
             ...(query.page_token ? { page_token: query.page_token } : {}),
           })),
         });
-        const data = record(
-          await json(http, `${OSV}/querybatch`, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body,
-          }),
-        );
+        const data = record(await queryBatch(body));
         const results = array(data.results);
         if (results.length !== pending.length)
           throw new SourceError('OSV batch result count did not match the request.');
@@ -521,8 +537,7 @@ async function osv(
       throw new SourceError('OSV historical advisory limit reached; collection is incomplete.');
     // Bounded parallelism; historical IDs are refreshed even when they disappear from exact-version queries.
     const allIds = [...ids];
-    let failures = 0;
-    let firstFailure: string | undefined;
+    const failures: { id: string; reason: unknown }[] = [];
     // A stored record that OSV no longer serves is gone, not a failed request: it must not stop the
     // refresh of the records after it, and, as with cve.now, its last known content stays current.
     // Letting it age out would turn every exclusion resting on it into an urgent "unknown" on every
@@ -532,8 +547,11 @@ async function osv(
     const storedCopy = new Map(
       previous.filter((item) => item.source === 'osv').map((item) => [item.id.slice(4), item]),
     );
-    for (let index = 0; index < allIds.length; index += 4) {
-      const batch = allIds.slice(index, index + 4);
+    /** OSV refused this client; asking on, or again, will not help. */
+    const refusal = (reason: unknown) =>
+      reason instanceof SourceHttpError && [401, 403, 429].includes(reason.status);
+    /** Reads these records, keeps what they say and returns the ones that could not be read. */
+    const read = async (batch: string[]): Promise<{ id: string; reason: unknown }[]> => {
       const settled = await Promise.allSettled(
         batch.map(async (id) =>
           osvRecord(
@@ -544,38 +562,55 @@ async function osv(
           ),
         ),
       );
-      const rejected = settled.filter(
-        (item, position): item is PromiseRejectedResult =>
-          item.status === 'rejected' && !gone(batch[position]!, item.reason),
-      );
       const canceled = settled.find(
         (item): item is PromiseRejectedResult => item.status === 'rejected' && sourceCanceled(item.reason),
       );
       if (canceled) throw canceled.reason;
+      const failed: { id: string; reason: unknown }[] = [];
       for (const [position, item] of settled.entries()) {
+        const id = batch[position]!;
         if (item.status === 'fulfilled') results.push(item.value);
-        else if (gone(batch[position]!, item.reason)) {
-          const copy = storedCopy.get(batch[position]!);
+        else if (gone(id, item.reason)) {
+          const copy = storedCopy.get(id);
           if (copy) results.push({ ...copy, fetched_at: timestamp(now) });
-        } else {
-          failures++;
-          firstFailure ??=
-            item.reason instanceof SourceError ? item.reason.message : 'Source request failed.';
-        }
+        } else failed.push({ id, reason: item.reason });
       }
-      if (
-        rejected.length === batch.length ||
-        failures >= 8 ||
-        rejected.some(
-          ({ reason }) => reason instanceof SourceHttpError && [401, 403, 429].includes(reason.status),
-        )
-      )
+      return failed;
+    };
+    let outage = false;
+    for (let index = 0; index < allIds.length; index += 4) {
+      const batch = allIds.slice(index, index + 4);
+      const failed = await read(batch);
+      failures.push(...failed);
+      const refused = failed.some(({ reason }) => refusal(reason));
+      if (failed.length === batch.length || failures.length >= MAX_OSV_FAILURES || refused) {
+        // A short last batch that failed whole may be one passing failure. With records left unread,
+        // a retry could only hide that the collection is incomplete.
+        outage = refused || failures.length >= MAX_OSV_FAILURES || index + batch.length < allIds.length;
         break;
+      }
     }
-    if (failures)
+    // As with cve.now, a request that got no answer is sent once more at the end, a few at most, one
+    // at a time, so that a single passing failure does not leave the whole scan degraded.
+    if (!outage)
+      for (const failure of failures.filter(({ reason }) => unanswered(reason)).slice(0, OSV_RETRIES)) {
+        const [again] = await read([failure.id]);
+        if (!again) {
+          failures.splice(failures.indexOf(failure), 1);
+          continue;
+        }
+        failure.reason = again.reason;
+        // Failing again without an answer, or refused: OSV is struggling, and the rest wait for the next scan.
+        if (unanswered(again.reason) || refusal(again.reason)) break;
+      }
+    if (failures.length) {
+      const first = failures[0]!.reason;
       throw new SourceError(
-        `${failures} OSV advisory detail request(s) failed; collection is incomplete. ${firstFailure}`,
+        `${failures.length} OSV advisory detail request(s) failed; collection is incomplete. ${
+          first instanceof SourceError ? first.message : 'Source request failed.'
+        }`,
       );
+    }
     return invalid.finish('OSV', results);
   } catch (error) {
     throwSourceFailure(error, results);

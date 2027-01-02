@@ -2,6 +2,12 @@
 
 Versions follow [semantic versioning](https://semver.org/). What counts as a compatible change is defined in the [compatibility policy](docs/compatibility.md).
 
+## Unreleased
+
+### Fixed
+
+- **One failed OSV request made a scan degraded.** A record request to OSV that gets no answer (a dropped connection, a timeout, a server error) is now sent once more at the end of the OSV collection, for up to four records, as cve.now requests already are. A package query that gets no answer is sent again at once, one time per scan. On a first scan or a dry run one such failure made the whole scan degraded (exit code 2): the scheduled canary of 2027-01-02 ended that way. A refusal (401, 403, 429) is not sent again, nor is anything after repeated failures; what fails twice is reported and read on the next scan, as before.
+
 ## 1.7.0
 
 Tells you when a skill, plugin, MCP server, hook or editor extension of your coding agents changes, and can write a status page. Both are off by default; nothing changes for existing configurations, and the database schema stays at 8. To be published under the default `latest` tag; the GitHub Action is used as `uses: ShieldaAI/security-watch@v1.7.0`, the image is `ghcr.io/shieldaai/security-watch:1.7.0`.
