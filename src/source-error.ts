@@ -20,6 +20,17 @@ export function sourceCanceled(error: unknown): boolean {
   );
 }
 
+/**
+ * A request that got no usable answer (a dropped connection, a timeout, a server error), which may
+ * work when it is sent again. A refusal (sign-in, forbidden, rate limit), a missing record and
+ * content that cannot be used are answers.
+ */
+export function unanswered(error: unknown): boolean {
+  if (sourceCanceled(error)) return false;
+  if (error instanceof SourceHttpError) return error.status === 408 || error.status >= 500;
+  return !(error instanceof SourceError);
+}
+
 export class PartialSourceError extends SourceError {
   constructor(
     message: string,
